@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bust</title>
+<meta name="claude:search" content="Bust, dart skor tutma uygulaması: takımlar ve oyuncular girilir, 301 veya 501 gibi bir sayıdan geriye düşülür, her turda üç dartın toplamı tuş takımından girilir. Kalanı aşan tur bust sayılıp yanar, tam sıfıra inen takım kazanır; her oyuncunun katkısı ayrı görünür. Koyu, dart tahtası renklerinde, telefona uygun bir pub dartı skor tablosu ve sayaç.">
+<meta name="theme-color" content="#0f1412">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Bust">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday game night tool: loud numbers, tidy and fast under thumbs
+   IDEA the scoreboard that hangs beside a pub dartboard
+   PICTURE setup: a drawn dartboard with a dart in it; game: team boards with huge remaining scores
+   COLOUR board black ground, sisal cream ink, dartboard red and green lead as team colours
+   TYPE Barlow Condensed 800 for numerals and titles + Barlow
+   LAYOUT phone first: boards on top, whose turn, entry, keypad in the thumb zone; wider screens centre a 560px column */
+:root{color-scheme:dark;--bg:#0f1412;--sf:#19211e;--sf2:#232d29;--ink:#f4ecda;--mu:#9ba79f;--ln:#2e3a35;--red:#e2392d;--grn:#1fa35b;--cre:#e9dcbc}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#app{height:100%;max-width:560px;margin:0 auto;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) max(14px,env(safe-area-inset-right,0px)) env(safe-area-inset-bottom,0px) max(14px,env(safe-area-inset-left,0px))}
+.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:800;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--cre);outline-offset:2px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}
+.scroll{overflow-y:auto;flex:1;padding-bottom:18px;scrollbar-width:none}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding-top:16px}
+h1{font:800 clamp(44px,12vw,60px)/1 "Barlow Condensed",sans-serif;margin:0;letter-spacing:-.02em}
+.hero p{margin:8px 0 0;color:var(--mu);max-width:24em}
+.board{width:clamp(130px,38vw,190px);aspect-ratio:1;display:block}
+.dart{animation:thunk .5s cubic-bezier(.2,.9,.3,1.3) .2s both}
+@keyframes thunk{from{transform:translate(46px,-46px);opacity:0}to{transform:none;opacity:1}}
+.lbl{font-weight:600;font-size:14px;color:var(--mu);margin:22px 0 8px}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{min-height:50px;min-width:66px;padding:0 14px;border-radius:12px;background:var(--sf);border:1px solid var(--ln);font:700 24px "Barlow Condensed",sans-serif;color:var(--ink)}
+.chip.on{background:var(--cre);color:#141414;border-color:var(--cre)}
+input.chip{width:96px;text-align:center;font-size:20px}
+input.chip::placeholder{color:var(--mu);font-size:17px}
+.team{background:var(--sf);border:1px solid var(--ln);border-left:6px solid var(--c);border-radius:14px;padding:10px 10px 6px 12px;margin-bottom:10px}
+.trow{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+input.t{flex:1;width:100%;min-height:44px;font:500 16px Barlow,sans-serif;background:var(--bg);color:var(--ink);border:1px solid var(--ln);border-radius:10px;padding:0 12px}
+input.t::placeholder{color:#6f7b74}
+input.tn{font-weight:700;font-size:18px;background:transparent;border-color:transparent;padding-left:4px}
+.x{width:44px;height:44px;border-radius:10px;color:var(--mu);font-size:24px;flex:none}
+.add{min-height:44px;color:var(--mu);font-weight:600;padding:0 4px}
+.order{color:var(--mu);font-size:14px;margin-top:10px;line-height:1.6}
+.order b{color:var(--ink);font-weight:600}
+.go{display:block;width:100%;min-height:60px;border-radius:16px;background:var(--red);color:#fff;font:800 26px "Barlow Condensed",sans-serif;margin-top:18px}
+.go:active{filter:brightness(.92)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;flex:none}
+.meta{color:var(--mu);font-weight:600;white-space:nowrap}
+.meta b{color:var(--ink)}
+.tools{display:flex;gap:6px}
+.ib{min-height:44px;padding:0 14px;border-radius:12px;background:var(--sf);font-weight:600;border:1px solid var(--ln)}
+.teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow-y:auto;flex:0 1 auto;scrollbar-width:none}
+.tc{background:var(--sf);border-radius:16px;padding:10px 12px 10px;border:2px solid transparent;transition:background .2s}
+.tc.act{border-color:var(--c);background:color-mix(in srgb,var(--c) 13%,var(--sf))}
+.tc h2{margin:0;font:700 16px/1.2 Barlow,sans-serif;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rem{font-size:clamp(50px,16vw,78px);line-height:.95;margin:4px 0 6px;letter-spacing:-.02em}
+.many .rem{font-size:clamp(38px,11vw,56px)}
+.tc.out .rem{color:var(--cre)}
+.pl{display:flex;justify-content:space-between;gap:8px;font-size:15px;color:var(--mu);padding:1px 0}
+.pl span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl b{font-weight:600;font-variant-numeric:tabular-nums}
+.pl.on{color:var(--ink);font-weight:700}
+.pl.on span::before{content:"";display:inline-block;width:0;height:0;border:5px solid transparent;border-left:7px solid var(--c);margin-right:3px}
+.turn{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 8px;flex:none}
+.who{font:800 30px/1 "Barlow Condensed",sans-serif;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--mu);font-size:14px;margin-top:3px}
+.logs{display:flex;gap:5px;flex-wrap:nowrap;overflow:hidden;justify-content:flex-end}
+.lg{font-size:13px;padding:3px 8px;border-radius:99px;background:var(--sf);white-space:nowrap;color:var(--mu);max-width:9em;overflow:hidden;text-overflow:ellipsis}
+.lg b{color:var(--ink);font-variant-numeric:tabular-nums}
+.lg.b b{color:var(--red);text-decoration:line-through}
+.entry{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--sf);border-radius:16px;padding:4px 16px;min-height:70px;flex:none;border:2px solid transparent}
+.entry .val{font-size:52px;line-height:1}
+.entry .val.ph{color:#55625b}
+.pre{text-align:right;color:var(--mu);font-weight:600;white-space:nowrap}
+.pre .big{display:block;font:800 26px/1 "Barlow Condensed",sans-serif;color:var(--ink)}
+.entry.bust{border-color:var(--red)}.entry.bust .pre,.entry.bust .pre .big{color:var(--red)}
+.entry.fin{border-color:var(--grn)}.entry.fin .pre,.entry.fin .pre .big{color:#3fd17f}
+.entry.err{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.quick{display:flex;gap:8px;margin:8px 0;flex:none}
+.qk{flex:1;min-height:44px;border-radius:12px;background:var(--sf);border:1px solid var(--ln);font-weight:600;font-size:15px}
+.qk.fin{border-color:var(--grn);color:#3fd17f}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(4,minmax(48px,84px));align-content:end;gap:8px;padding-bottom:12px;flex:1 0 auto}
+.k{min-height:48px;border-radius:14px;background:var(--sf2);font:700 30px "Barlow Condensed",sans-serif}
+.k:active{background:var(--ln);transform:scale(.97)}
+.k.del{color:var(--mu);font-size:26px}
+.k.ok{background:var(--grn);color:#fff;font-size:26px}
+.end{padding-top:8px}
+.win{border-radius:20px;background:var(--c);color:var(--tx);padding:18px 20px 20px;margin-top:6px;animation:pop .45s cubic-bezier(.2,.9,.3,1.25)}
+@keyframes pop{from{transform:scale(.9);opacity:0}}
+.wl{font-weight:700;opacity:.85}
+.wn{font-size:clamp(46px,14vw,68px);line-height:1;letter-spacing:-.02em;overflow-wrap:anywhere}
+.win p{margin:8px 0 0;font-weight:500}
+.mvp{margin:14px 2px 0;color:var(--mu)}
+.mvp b{color:var(--ink)}
+.st{background:var(--sf);border-radius:16px;padding:12px 14px;margin-top:10px}
+.st h3{margin:0 0 6px;font:700 17px Barlow,sans-serif;display:flex;align-items:center;gap:8px}
+.st h3 .r{margin-left:auto;font-weight:500;font-size:14px;color:var(--mu);white-space:nowrap}
+.sr{display:grid;grid-template-columns:minmax(0,1fr) 3.4em 2.8em 3.2em 2.8em;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--ln);font-variant-numeric:tabular-nums}
+.sr>*:not(:first-child){text-align:right;white-space:nowrap}
+.sr.hd{border-top:0;color:var(--mu);font-size:13px;padding:0 0 4px}
+.sr b{font:800 22px "Barlow Condensed",sans-serif}
+.nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{display:block;height:4px;border-radius:2px;background:var(--ln);margin-top:4px}
+.bar i{display:block;height:100%;border-radius:2px;background:var(--c)}
+.acts{display:grid;gap:8px;margin-top:4px}
+.acts .ib{min-height:52px}
+#flash{position:fixed;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--red) 88%,transparent);color:#fff;text-align:center;opacity:0;pointer-events:none;z-index:9}
+#flash.show{animation:fl 1.1s ease forwards}
+#flash b{display:block;font-size:110px;line-height:.9;letter-spacing:-.02em}
+#flash span{font-weight:600;font-size:18px}
+@keyframes fl{0%{opacity:0}10%{opacity:1}70%{opacity:1}100%{opacity:0}}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:end center;padding:16px;z-index:10}
+.modal[hidden]{display:none}
+.box{background:var(--sf);border:1px solid var(--ln);border-radius:20px;padding:20px;width:100%;max-width:520px}
+.box h3{margin:0 0 6px;font:800 28px/1.1 "Barlow Condensed",sans-serif}
+.box p{margin:0 0 16px;color:var(--mu)}
+.mb{display:grid;gap:8px}
+.mb button{min-height:52px;border-radius:14px;background:var(--sf2);font-weight:600}
+.mb .red{background:var(--red);color:#fff}
+@media(min-width:700px){.hero{padding-top:36px}}
+@media(prefers-reduced-motion:reduce){.dart,.win,.entry.err{animation:none}#flash.show{animation-duration:1.4s}.k:active{transform:none}}
+</style>
+</head>
+<body>
+<div id="app"><p style="padding:24px;color:#9ba79f">Yükleniyor…</p></div>
+<div id="flash" aria-live="assertive"></div>
+<div id="modal" class="modal" hidden><div class="box" role="dialog" aria-modal="true"><h3 id="mt"></h3><p id="mp"></p><div class="mb" id="mbs"></div></div></div>
+<script>
+{
+const COL=['#e2392d','#1fa35b','#e9dcbc','#4b8ff0'];
+const TX=['#fff','#fff','#141414','#fff'];
+const PRESETS=[201,301,501,701];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const app=$('#app');
+let cfg=ls.get('dart.cfg');
+if(!cfg||!Array.isArray(cfg.teams))cfg={start:301,teams:[{name:'Takım 1',players:['','']},{name:'Takım 2',players:['','']}]};
+let S=null,entry='',wl=null,mFns=[];
+
+const saveCfg=()=>ls.set('dart.cfg',cfg);
+const save=()=>ls.set('dart.game',S);
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
+async function wake(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}}
+
+function board(){
+  const P=(r,a)=>(r*Math.cos(a)).toFixed(2)+','+(r*Math.sin(a)).toFixed(2);
+  const seg=(r1,r2,a1,a2,f)=>`<path d="M${P(r2,a1)}A${r2} ${r2} 0 0 1 ${P(r2,a2)}L${P(r1,a2)}A${r1} ${r1} 0 0 0 ${P(r1,a1)}Z" fill="${f}"/>`;
+  let s='';
+  for(let i=0;i<20;i++){
+    const a1=(i*18-99)*Math.PI/180,a2=a1+Math.PI/10,ev=i%2===0;
+    const one=ev?'#1b1b1b':'#e9dcbc',ring=ev?'#e2392d':'#1fa35b';
+    s+=seg(92,100,a1,a2,ring)+seg(62,92,a1,a2,one)+seg(55,62,a1,a2,ring)+seg(15,55,a1,a2,one);
+  }
+  return `<svg class="board" viewBox="-124 -124 248 248" aria-hidden="true">
+  <circle r="120" fill="#070908"/><circle r="120" fill="none" stroke="#2e3a35" stroke-width="2"/>
+  <g stroke="#8d938f" stroke-width=".6">${s}<circle r="15" fill="#1fa35b"/><circle r="6.5" fill="#e2392d"/></g>
+  <g class="dart"><path d="M4,-60 L17,-72" stroke="#cfd5d2" stroke-width="1.6"/>
+  <path d="M15,-70 L40,-95" stroke="#2b2f2d" stroke-width="7" stroke-linecap="round"/>
+  <path d="M38,-93 L62,-117" stroke="#9aa39e" stroke-width="2.4"/>
+  <path d="M56,-111 L80,-112 L68,-100 Z M56,-111 L55,-135 L67,-123 Z" fill="#e2392d"/></g></svg>`;
+}
+
+function orderText(){
+  const T=cfg.teams,max=Math.max(...T.map(t=>t.players.length)),out=[];
+  for(let k=0;k<Math.min(T.length*max,8);k++){
+    const ti=k%T.length,t=T[ti],pj=Math.floor(k/T.length)%t.players.length;
+    out.push(`<b>${esc(t.players[pj].trim()||`Oyuncu ${pj+1}`)}</b>`);
+  }
+  return 'Atış sırası: '+out.join(' → ')+(T.length*max>8?' …':'')+', sonra başa döner.';
+}
+
+function renderSetup(){
+  const custom=!PRESETS.includes(cfg.start);
+  app.innerHTML=`<div class="scroll">
+  <header class="hero"><div><h1>Bust</h1><p>Dart skor tablosu. Kaçtan düşeceğinizi seç, takımları kur. Her turda üç dartın toplamını gir, gerisini ben hesaplarım.</p></div>${board()}</header>
+  <div class="lbl">Kaçtan düşülecek?</div>
+  <div class="chips">${PRESETS.map(n=>`<button class="chip num ${cfg.start===n?'on':''}" data-start="${n}">${n}</button>`).join('')}<input class="chip ${custom?'on':''}" id="custom" inputmode="numeric" placeholder="Başka" aria-label="Başka bir başlangıç sayısı" value="${custom?cfg.start:''}"></div>
+  <div class="lbl">Takımlar ve oyuncular</div>
+  ${cfg.teams.map((t,i)=>`<section class="team" style="--c:${COL[i]}">
+    <div class="trow"><span class="dot"></span><input class="t tn" id="tn${i}" data-tn="${i}" value="${esc(t.name)}" aria-label="Takım ${i+1} adı" autocomplete="off">${cfg.teams.length>2?`<button class="x" data-rmt="${i}" aria-label="Takımı çıkar">×</button>`:''}</div>
+    ${t.players.map((p,j)=>`<div class="trow"><input class="t" id="p${i}-${j}" data-p="${i}-${j}" value="${esc(p)}" placeholder="Oyuncu ${j+1}" aria-label="Oyuncu ${j+1}" autocomplete="off" enterkeyhint="next">${t.players.length>1?`<button class="x" data-rmp="${i}-${j}" aria-label="Oyuncuyu çıkar">×</button>`:''}</div>`).join('')}
+    ${t.players.length<4?`<button class="add" data-addp="${i}">+ Oyuncu ekle</button>`:''}
+  </section>`).join('')}
+  ${cfg.teams.length<4?`<button class="add" id="addt">+ Takım ekle</button>`:''}
+  <div class="order" id="order">${orderText()}</div>
+  <button class="go" id="go">${cfg.start}'den başlat</button>
+  </div>`;
+}
+
+function startGame(starter){
+  const teams=cfg.teams.map((t,i)=>({name:t.name.trim()||`Takım ${i+1}`,c:i,rem:cfg.start,pi:0,
+    players:t.players.map((p,j)=>({name:p.trim()||`Oyuncu ${j+1}`,total:0,turns:0,best:0,busts:0}))}));
+  S={screen:'game',start:cfg.start,teams,ti:starter,starter,round:1,log:[],hist:[],winner:null};
+  entry='';save();render();wake();
+}
+
+function renderGame(){
+  const t=S.teams[S.ti],p=t.players[t.pi];
+  const last=S.log.slice(-3).reverse().map(e=>{const pl=S.teams[e.t].players[e.p];return `<span class="lg ${e.bust?'b':''}">${esc(pl.name)} <b>${e.v}</b></span>`}).join('');
+  app.innerHTML=`<div class="top"><span class="meta"><b>${S.start}</b> · ${S.round}. tur</span><div class="tools"><button class="ib" id="undo" ${S.hist.length?'':'disabled'}>Geri al</button><button class="ib" id="menu">Menü</button></div></div>
+  <div class="teams ${S.teams.length>2?'many':''}">${S.teams.map((tm,i)=>`<section class="tc ${i===S.ti?'act':''} ${tm.rem<=180?'out':''}" style="--c:${COL[tm.c]}">
+    <h2><span class="dot"></span>${esc(tm.name)}</h2><div class="rem num">${tm.rem}</div>
+    ${tm.players.map((pl,j)=>`<div class="pl ${i===S.ti&&j===tm.pi?'on':''}"><span>${esc(pl.name)}</span><b>${pl.total}</b></div>`).join('')}</section>`).join('')}</div>
+  <div class="turn" style="--c:${COL[t.c]}"><div><div class="who">${esc(p.name)}</div><div class="sub">${esc(t.name)} atıyor</div></div><div class="logs">${last}</div></div>
+  <div class="entry" id="entry"><span class="val num" id="val"></span><span class="pre" id="pre"></span></div>
+  <div class="quick"><button class="qk" data-q="0">Iska · 0</button>${t.rem<=180?`<button class="qk fin" data-q="${t.rem}">Tam ${t.rem} ile bitir</button>`:''}</div>
+  <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button class="k" data-k="${n}">${n}</button>`).join('')}<button class="k del" data-k="del" aria-label="Sil">⌫</button><button class="k" data-k="0">0</button><button class="k ok" data-k="ok">Gir</button></div>`;
+  updEntry();
+}
+
+function updEntry(){
+  const el=$('#entry');if(!el)return;
+  const t=S.teams[S.ti],v=+entry,val=$('#val'),pre=$('#pre');
+  el.classList.remove('bust','fin');
+  val.textContent=entry||'0';val.classList.toggle('ph',!entry);
+  if(!entry)pre.innerHTML=`Kalan<span class="big">${t.rem}</span>`;
+  else if(v>180){el.classList.add('bust');pre.innerHTML=`Olmaz<span class="big">en çok 180</span>`}
+  else if(v>t.rem){el.classList.add('bust');pre.innerHTML=`Kalan ${t.rem}<span class="big">Bust olur</span>`}
+  else if(v===t.rem){el.classList.add('fin');pre.innerHTML=`Tam sıfır<span class="big">Bitiriyor!</span>`}
+  else pre.innerHTML=`Kalacak<span class="big">${t.rem-v}</span>`;
+}
+
+function flash(a,b){const f=$('#flash');f.innerHTML=`<div><b class="num">${a}</b><span>${esc(b)}</span></div>`;f.classList.remove('show');void f.offsetWidth;f.classList.add('show')}
+function shake(){const e=$('#entry');e.classList.remove('err');void e.offsetWidth;e.classList.add('err');buzz(60)}
+
+function submit(v){
+  if(!S||S.screen!=='game'||!Number.isInteger(v))return;
+  if(v>180){shake();return}
+  const snap={...S};delete snap.hist;
+  S.hist.push(JSON.stringify(snap));if(S.hist.length>300)S.hist.shift();
+  const t=S.teams[S.ti],p=t.players[t.pi],e={t:S.ti,p:t.pi,v,r:S.round};
+  p.turns++;
+  if(v>t.rem){
+    p.busts++;e.bust=1;
+    const nx=S.teams[(S.ti+1)%S.teams.length];
+    flash('BUST',`${p.name} ${v} attı, ${t.rem} lazımdı. Sıra ${nx.name} takımında.`);buzz([90,60,90]);
+  }else{
+    t.rem-=v;p.total+=v;p.best=Math.max(p.best,v);
+    if(t.rem===0){e.win=1;S.log.push(e);S.winner=S.ti;S.screen='end';entry='';save();render();buzz([60,40,60,40,200]);return}
+  }
+  S.log.push(e);
+  t.pi=(t.pi+1)%t.players.length;
+  S.ti=(S.ti+1)%S.teams.length;
+  if(S.ti===S.starter)S.round++;
+  entry='';save();render();
+}
+
+function undo(){
+  if(!S||!S.hist||!S.hist.length)return;
+  const h=S.hist;const prev=JSON.parse(h.pop());prev.hist=h;S=prev;entry='';save();render();
+}
+
+function renderEnd(){
+  const w=S.teams[S.winner],last=S.log[S.log.length-1],wp=w.players[last.p];
+  const all=S.teams.flatMap(t=>t.players.map(p=>({...p,team:t.name})));
+  const mvp=all.reduce((a,b)=>b.total>a.total?b:a,all[0]);
+  app.innerHTML=`<div class="scroll end">
+  <section class="win" style="--c:${COL[w.c]};--tx:${TX[w.c]}"><div class="wl">Kazanan</div><div class="wn num">${esc(w.name)}</div>
+  <p>${esc(wp.name)} son turda tam ${last.v} atıp sıfırladı. Oyun ${S.round}. turda bitti.</p></section>
+  <p class="mvp">En çok katkı: <b>${esc(mvp.name)}</b> (${esc(mvp.team)}), ${mvp.total} puan.</p>
+  ${S.teams.map(tm=>`<section class="st" style="--c:${COL[tm.c]}"><h3><span class="dot"></span>${esc(tm.name)}<span class="r">${tm.rem?`${tm.rem} kaldı`:'bitirdi'}</span></h3>
+    <div class="sr hd"><span>Oyuncu</span><span>Katkı</span><span>Ort.</span><span>En iyi</span><span>Bust</span></div>
+    ${tm.players.map(pl=>`<div class="sr"><span class="nm">${esc(pl.name)}<i class="bar"><i style="width:${Math.min(100,Math.round(pl.total/S.start*100))}%"></i></i></span><b>${pl.total}</b><span>${pl.turns?Math.round(pl.total/pl.turns):0}</span><span>${pl.best}</span><span>${pl.busts}</span></div>`).join('')}
+  </section>`).join('')}
+  <div class="acts"><button class="go" id="rematch">Rövanş</button><button class="ib" id="newg">Takımları değiştir</button><button class="ib" id="undo">Son turu geri al</button></div>
+  </div>`;
+}
+
+function render(){if(!S||S.screen==='setup')renderSetup();else if(S.screen==='game')renderGame();else renderEnd()}
+
+function modal(title,text,btns){
+  $('#mt').textContent=title;$('#mp').textContent=text;mFns=btns.map(b=>b.fn);
+  $('#mbs').innerHTML=btns.map((b,i)=>`<button data-mi="${i}" class="${b.cls||''}">${esc(b.label)}</button>`).join('');
+  $('#modal').hidden=false;
+}
+$('#modal').addEventListener('click',e=>{
+  const b=e.target.closest('[data-mi]');
+  if(b||e.target.id==='modal'){$('#modal').hidden=true;if(b){const f=mFns[+b.dataset.mi];f&&f()}}
+});
+
+function press(k){
+  if(k==='del'){entry=entry.slice(0,-1);updEntry();return}
+  if(k==='ok'){if(entry==='')return;submit(+entry);return}
+  if(entry.length>=3)return;
+  entry=entry==='0'?k:entry+k;updEntry();
+}
+
+app.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.start){cfg.start=+d.start;saveCfg();renderSetup();return}
+  if(d.rmt){cfg.teams.splice(+d.rmt,1);saveCfg();renderSetup();return}
+  if(d.rmp){const[i,j]=d.rmp.split('-').map(Number);cfg.teams[i].players.splice(j,1);saveCfg();renderSetup();return}
+  if(d.addp){const t=cfg.teams[+d.addp];t.players.push('');saveCfg();renderSetup();const n=$(`#p${d.addp}-${t.players.length-1}`);n&&n.focus();return}
+  if(b.id==='addt'){cfg.teams.push({name:`Takım ${cfg.teams.length+1}`,players:['','']});saveCfg();renderSetup();return}
+  if(b.id==='go'){startGame(0);return}
+  if(d.k){press(d.k);wake();return}
+  if(d.q!==undefined){entry='';submit(+d.q);return}
+  if(b.id==='undo'){undo();return}
+  if(b.id==='menu'){modal('Oyun menüsü','Skorlar kayıtlı, sayfayı kapatsan da kaldığın yerden devam edersin.',[
+    {label:'Aynı takımlarla baştan başlat',fn:()=>startGame(S.starter)},
+    {label:'Oyunu bitir, takımları değiştir',cls:'red',fn:()=>{S=null;save();render()}},
+    {label:'Vazgeç'}]);return}
+  if(b.id==='rematch'){startGame((S.starter+1)%S.teams.length);return}
+  if(b.id==='newg'){S=null;save();render();return}
+});
+
+app.addEventListener('input',e=>{
+  const el=e.target,d=el.dataset;
+  if(el.id==='custom'){
+    const v=parseInt(el.value.replace(/\D/g,''),10);
+    if(v>=2&&v<=9999){cfg.start=v;saveCfg()}
+    document.querySelectorAll('[data-start]').forEach(c=>c.classList.toggle('on',+c.dataset.start===cfg.start));
+    el.classList.toggle('on',!PRESETS.includes(cfg.start));
+    $('#go').textContent=`${cfg.start}'den başlat`;return;
+  }
+  if(d.tn!==undefined)cfg.teams[+d.tn].name=el.value;
+  else if(d.p){const[i,j]=d.p.split('-').map(Number);cfg.teams[i].players[j]=el.value}
+  else return;
+  saveCfg();$('#order').innerHTML=orderText();
+});
+
+app.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target.dataset&&e.target.dataset.p){
+    const ins=[...document.querySelectorAll('input.t')],i=ins.indexOf(e.target);
+    if(ins[i+1])ins[i+1].focus();else e.target.blur();e.preventDefault();
+  }
+});
+
+document.addEventListener('keydown',e=>{
+  if(!S||S.screen!=='game'||e.target.tagName==='INPUT'||!$('#modal').hidden)return;
+  if((e.metaKey||e.ctrlKey)&&e.key==='z'){undo();e.preventDefault();return}
+  if(/^[0-9]$/.test(e.key))press(e.key);
+  else if(e.key==='Backspace')press('del');
+  else if(e.key==='Enter'){press('ok');e.preventDefault()}
+});
+
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S&&S.screen==='game')wake()});
+
+function start(d){
+  if(d&&d.screen&&Array.isArray(d.teams))S=d;
+  else{const g=ls.get('dart.game');if(g&&g.screen&&Array.isArray(g.teams))S=g}
+  if(S&&!Array.isArray(S.hist))S.hist=[];
+  render();
+}
+try{window.claude?.hot?.snapshot?.(()=>S||{})}catch(e){}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+if('serviceWorker' in navigator&&/^(https:|http:\/\/localhost)/.test(location.href)){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
+}
+</script>
+</body>
+</html>
