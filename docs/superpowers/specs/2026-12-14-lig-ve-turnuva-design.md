@@ -4,7 +4,7 @@ Tarih: 2026-12-14 · Karar veren: Mesih · Tasarım: Sadıc (Opus)
 
 ## 1. Amaç ve neden
 
-Bust bugün tek maçlık, tek telefonda çalışan bir skor tutucu (`index.html`, sunucusuz, GitHub Pages'te, PWA). Mesih ve ofisteki çekirdek ekip (15-20 kişi) haftada 2 gün öğle arasında 2v2 / 3v3 oynuyor, takımlar her seferinde değişiyor. İstek ofisteki arkadaşı Berk'ten geldi.
+Bust bugün tek maçlık, tek telefonda çalışan bir skor tutucu (`index.html`, sunucusuz, GitHub Pages'te, PWA). Mesih ve ofisteki çekirdek ekip (15-20 kişi) genelde haftada 2 gün öğle arasında (düzenli değil, 2 hafta oynanmadığı da olur) 2v2 / 3v3 oynuyor, takımlar her seferinde değişiyor. İstek ofisteki arkadaşı Berk'ten geldi.
 
 Hedef: Bust **ofisin ortak dart ligine** dönüşsün.
 - Skoru kim tutarsa tutsun (değişen telefonlar), sonuçlar ortak bir yerde birikir.
@@ -24,7 +24,7 @@ Başarı: Ofiste ilk hafta herkes hesabını açmış, en az birkaç maç ortak 
 5. Turnuva modu (tek maç eleme)
 6. Güvenlik ağı: çevrimdışı sıra, uyandırma görevi, yedek indirme
 
-**Bu turda yok (2. sürüm):** Haftanın oyuncusu, en uyumlu ikili, birebir rekabet karnesi. Veri modeli bunları sonradan hesaplayabilecek şekilde her turu saklar.
+**Bu turda yok (2. sürüm):** Haftanın oyuncusu (düzensiz oyun yüzünden 2. sürümde "son oyun gününün oyuncusu" gibi yeniden düşünülecek), en uyumlu ikili, birebir rekabet karnesi. Veri modeli bunları sonradan hesaplayabilecek şekilde her turu saklar.
 
 **Hiç yok:** Maç süresi / başlayan takım istatistiği ekranda gösterilmez (veri zaten tur sırasından çıkarılabilir). Gruplu turnuva. Fotoğraf avatar. E-posta ile hesap / e-postayla şifre sıfırlama. Hile koruması (ekip birbirine güveniyor). Ücretli plan.
 
@@ -68,7 +68,7 @@ Başarı: Ofiste ilk hafta herkes hesabını açmış, en az birkaç maç ortak 
 4. Hesap: **kullanıcı adı + şifre, e-posta yok.** Kayıt için davet kodu. **Şifre sıfırlama Mesih'te (yönetici).**
 5. Hesabı olmayanlar **misafir oyuncu** olarak oynayabilir; sonradan hesap açan "bu benim" deyip geçmişini sahiplenir.
 6. Takım kurucu **isteğe bağlı**: elle kurulum aynen kalır; istenirse rastgele ya da dengeli kurulur.
-7. İstatistikler: maç, galibiyet, galibiyet %, toplam tur (atış), toplam skor, tur ortalaması, en yüksek tur, bitirici atış, bust, 100+ ve 140+ tur sayısı, form (son 5). Filtre: bu hafta / bu ay / tüm zamanlar.
+7. İstatistikler: maç, galibiyet, galibiyet %, toplam tur (atış), toplam skor, tur ortalaması, en yüksek tur, bitirici atış, bust, 100+ ve 140+ tur sayısı, form (son 5). Filtre: bu ay / tüm zamanlar. **Haftalık filtre yok** (Mesih, 2026-12-14: oyun düzenli değil, bazen 2 hafta oynanmıyor).
 8. **Avatar:** emoji + renk. Yeni oyuncuyu ekleyen avatarını seçer; hesabı olan oyuncu kendi avatarını değiştirir; hesabı olanınkini başkası değiştiremez; misafirinkini herkes değiştirebilir.
 9. Turnuva: takımlar turnuva boyunca sabit, kura ile eşleşme ağacı, bay geçme kurayla, eşleşmeler tek maç, finalde isteğe bağlı "3'te 2", ortak kayıtta tutulur (birden çok öğle arasına yayılır, sıradaki maçı herhangi bir telefon başlatır), turnuva maçları lig tablosuna sayılır, şampiyon ekranı + şampiyonlar listesi, giriş yapmış herkes turnuva açabilir.
 10. Hile koruması yok; oyuncu ekleme, isim düzeltme, yanlış maçı silme giriş yapmış herkese açık.
@@ -108,7 +108,7 @@ Bugünkü ekran aynen kalır (tuş takımı, bust önizlemesi, "Iska · 0", "Tam
 - "Rövanş" ve "Takımları değiştir" aynen.
 
 ### 6.6 Tablo
-- Filtre: **Bu hafta / Bu ay / Tüm zamanlar** (hafta pazartesi başlar, saat dilimi Europe/Istanbul).
+- Filtre: **Bu ay / Tüm zamanlar** (ay, saat dilimi Europe/Istanbul). Haftalık filtre yok.
 - Satır: sıra, avatar, isim, maç, galibiyet, **galibiyet %**, ortalama, en yüksek tur, form (son 5, ✅/❌ ya da renkli nokta).
 - Sıralama: galibiyet %; **en az 3 maç** oynamayanlar sıralamanın altında ayrı "Az maç oynayanlar" bölümünde. Eşitlikte ortalama.
 - Sütun başlığına dokununca o sütuna göre sıralanabilir (ortalama, en yüksek tur vb.).
