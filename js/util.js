@@ -15,3 +15,22 @@ export const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } ca
 export const uuid = () => crypto.randomUUID();
 
 export const normalizeName = s => String(s).trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
+
+const cpLen = s => [...s].length;
+
+export const validUsername = s =>
+  typeof s === 'string' && /^[\p{L}\p{N}_.]+$/u.test(s.trim()) && cpLen(s.trim()) >= 3 && cpLen(s.trim()) <= 20;
+
+export const usernameToEmail = username => {
+  const bytes = new TextEncoder().encode(normalizeName(username));
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  return 'u' + hex + '@example.com';
+};
+
+export const validPlayerName = s => {
+  if (typeof s !== 'string') return false;
+  const t = s.trim();
+  return cpLen(t) >= 1 && cpLen(t) <= 20 && !/\p{Cc}/u.test(t);
+};
+
+export const sameName = (a, b) => normalizeName(a) === normalizeName(b);
