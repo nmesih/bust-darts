@@ -4,9 +4,13 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"tests/unit/*.test.js\"",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "vendor": "node scripts/build-vendor.mjs",
+    "test:db": "node --test \"tests/db/*.test.js\""
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0"
+    "@playwright/test": "1.66.0",
+    "@supabase/supabase-js": "^2.120.0",
+    "esbuild": "^0.28.2"
   }
 }

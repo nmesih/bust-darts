@@ -1,6 +1,6 @@
 // Offline support: serve the app shell from cache, refresh in the background.
 // SHELL is maintained by hand; tests/unit/sw.test.js fails if it drifts from disk.
-const CACHE = 'bust-v3';
+const CACHE = 'bust-v4';
 const SHELL = [
   './',
   './index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   './js/stats.js',
   './js/status.js',
   './js/store-memory.js',
+  './js/store-supabase.js',
   './js/sync.js',
   './js/teams.js',
   './js/ui/auth.js',
@@ -25,6 +26,7 @@ const SHELL = [
   './js/ui/table.js',
   './js/ui/tournament.js',
   './js/util.js',
+  './vendor/supabase.js',
 ];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
