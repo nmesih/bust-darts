@@ -1,6 +1,7 @@
 // Kabuk: ust durum cizgisi, alt sekme cubugu, modal ve flash. Sekme -> ekran eslemesi TABS'ta tek yerde.
 import { $, esc } from '../util.js';
 import { renderPlay } from './play.js';
+import { renderTable } from './table.js';
 import { statusTexts } from '../status.js';
 
 const placeholder = root => { root.innerHTML = '<p style="padding:24px;color:var(--mu)">Yakında</p>'; };
@@ -8,7 +9,7 @@ const placeholder = root => { root.innerHTML = '<p style="padding:24px;color:var
 // Sonraki gorevler ilgili satiri kendi render fonksiyonuyla degistirir.
 const TABS = {
   play: { label: 'Oyna', render: renderPlay },
-  table: { label: 'Tablo', render: placeholder },
+  table: { label: 'Tablo', render: renderTable },
   tournament: { label: 'Turnuva', render: placeholder },
   me: { label: 'Ben', render: placeholder },
 };
