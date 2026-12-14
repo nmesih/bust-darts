@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeDraw, roundsOf, slotId, finalSlot, bracketState, canDeleteMatch, seriesLabel } from '../../js/bracket.js';
+import { makeDraw, roundsOf, slotId, finalSlot, bracketState, canDeleteMatch, seriesLabel, championDate, activeClaim } from '../../js/bracket.js';
 
 function prng(seed) {
   let a = seed >>> 0;
@@ -218,4 +218,29 @@ test('canDeleteMatch true for ignored extra and non tournament matches', () => {
   const free = { ...mm('r1m0', 0, 1, 0), tournament_id: null, tournament_slot: null };
   assert.equal(canDeleteMatch(t, [a, b, f, free], free.id), true);
   assert.equal(canDeleteMatch(t, [a, b, f], 'nope'), true);
+});
+
+test('championDate is the deciding final match, else created_at (M4)', () => {
+  const t = tour([[0, 1], [2, 3]], { bo: 3 });
+  const ms = [
+    mm('r1m0', 0, 1, 0, { at: '2026-12-15T09:00:00Z' }), mm('r1m1', 2, 3, 2, { at: '2026-12-15T09:10:00Z' }),
+    mm('r2m0', 0, 2, 0, { at: '2026-12-16T09:00:00Z' }), mm('r2m0', 0, 2, 2, { at: '2026-12-17T09:00:00Z' }),
+    mm('r2m0', 0, 2, 0, { at: '2026-12-18T09:00:00Z' }),
+  ];
+  assert.equal(championDate(t, ms), '2026-12-18T09:00:00Z');
+  assert.equal(championDate(t, []), t.created_at);
+});
+
+test('activeClaim ignores expired claims and claims older than the slot latest match (M6)', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  const claim = at => ({ slot: 'r2m0', user_id: 'other', claimed_at: at, username: 'x' });
+  const ttlMs = 30 * 60000;
+  const base = { tid: 't1', slot: 'r2m0', userId: 'me', now, ttlMs };
+  assert.ok(activeClaim([claim('2026-12-14T11:50:00Z')], [], base));
+  assert.equal(activeClaim([claim('2026-12-14T11:00:00Z')], [], base), null);
+  assert.equal(activeClaim([{ ...claim('2026-12-14T11:50:00Z'), user_id: 'me' }], [], base), null);
+  const leg1 = mm('r2m0', 0, 2, 0, { at: '2026-12-14T11:55:00Z' });
+  assert.equal(activeClaim([claim('2026-12-14T11:50:00Z')], [leg1], base), null);
+  assert.ok(activeClaim([claim('2026-12-14T11:56:00Z')], [leg1], base));
+  assert.ok(activeClaim([claim('2026-12-14T11:50:00Z')], [{ ...leg1, deleted_at: '2026-12-14T11:57:00Z' }], base));
 });

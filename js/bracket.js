@@ -76,6 +76,25 @@ export function bracketState(tournament, matches) {
   return { rounds, champion: rounds[R - 1][0].winner };
 }
 
+// Baskasinin 'oynatiyor' kaydi: suresi dolmamis ve o eslesmede kayittan sonra mac bitmemis olmali (seri finallerde sonraki ayak).
+export function activeClaim(claims, matches, { tid, slot, userId, now = Date.now(), ttlMs }) {
+  let lastEnd = '';
+  for (const m of matches) {
+    if (m.tournament_id === tid && m.tournament_slot === slot && !m.deleted_at && m.played_at > lastEnd) lastEnd = m.played_at;
+  }
+  return claims.find(c => c.slot === slot && c.user_id !== userId
+    && now - new Date(c.claimed_at).getTime() < ttlMs
+    && (!lastEnd || new Date(c.claimed_at).getTime() > new Date(lastEnd).getTime())) || null;
+}
+
+// Sampiyonluk tarihi: finali kararlastiran macin played_at'i; mac yoksa turnuvanin olusturulma zamani.
+export function championDate(tournament, matches) {
+  const { rounds } = bracketState(tournament, matches);
+  const fin = rounds[rounds.length - 1][0];
+  const last = fin.matchIds.length ? matches.find(m => m.id === fin.matchIds[fin.matchIds.length - 1]) : null;
+  return last ? last.played_at : tournament.created_at;
+}
+
 export function canDeleteMatch(tournament, matches, matchId) {
   const m = matches.find(x => x.id === matchId);
   if (!m || m.tournament_id !== tournament.id || !m.tournament_slot) return true;

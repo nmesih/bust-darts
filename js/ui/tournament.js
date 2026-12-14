@@ -1,7 +1,7 @@
 // Turnuva sekmesi: yeni turnuva kurulumu, kura onizlemesi, eleme agaci, sampiyon ekrani ve sampiyonlar listesi.
 import { esc, ls } from '../util.js';
 import { avatarHtml } from '../avatars.js';
-import { makeDraw, bracketState, seriesLabel, roundsOf } from '../bracket.js';
+import { makeDraw, bracketState, seriesLabel, roundsOf, championDate, activeClaim } from '../bracket.js';
 import { buildTeams, ratingsFrom } from '../teams.js';
 import { startMatch, pickPlayerSheet } from './play.js';
 
@@ -42,9 +42,8 @@ export function renderTournament(root, ctx) {
 
   // ---- Agac ----
   function claimOf(slot) {
-    const now = Date.now();
-    return sync.data.claims.find(c => c.slot === slot && c.user_id !== session.userId
-      && now - new Date(c.claimed_at).getTime() < CLAIM_TTL_MS) || null;
+    const t = active();
+    return t ? activeClaim(sync.data.claims, sync.data.matches, { tid: t.id, slot, userId: session.userId, ttlMs: CLAIM_TTL_MS }) : null;
   }
 
   function slotHtml(t, s, preview) {
@@ -76,11 +75,12 @@ export function renderTournament(root, ctx) {
     const t = active();
     if (!t) {
       const done = sync.data.tournaments.filter(x => x.status === 'done' && x.champion_team != null)
-        .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+        .map(x => ({ t: x, at: championDate(x, sync.data.matches) }))
+        .sort((a, b) => (a.at < b.at ? 1 : -1));
       root.innerHTML = '<div class="tn scroll"><h2 class="mh">Turnuva</h2>'
         + '<button type="button" class="go" id="tn-new">Yeni turnuva</button>'
         + '<h3 class="lsec">Şampiyonlar</h3>'
-        + (done.length ? `<ul class="champs">${done.map(x => { const c = x.teams[x.champion_team]; return `<li><div><b>${esc(x.name)}</b><small>${trDate(x.created_at)}</small></div><div class="ch-team"><span class="tb-av">${teamAvatars(c)}</span><span class="nm">${esc(c.name)}</span></div></li>`; }).join('')}</ul>`
+        + (done.length ? `<ul class="champs">${done.map(({ t: x, at }) => { const c = x.teams[x.champion_team]; return `<li><div><b>${esc(x.name)}</b><small>${trDate(at)}</small></div><div class="ch-team"><span class="tb-av">${teamAvatars(c)}</span><span class="nm">${esc(c.name)}</span></div></li>`; }).join('')}</ul>`
           : '<p class="lempty">Henüz şampiyon yok</p>')
         + '</div>';
       return;
@@ -206,7 +206,7 @@ export function renderTournament(root, ctx) {
     paint();
   }
 
-  async function launch(slotId) {
+  function launch(slotId) {
     const t = active();
     const s = t && bracketState(t, sync.data.matches).rounds.flat().find(x => x.slot === slotId);
     if (!s || !s.playable) return;
@@ -215,7 +215,8 @@ export function renderTournament(root, ctx) {
       modal('Devam eden maç var', 'Önce Oyna sekmesindeki maçı bitir ya da at.', [{ label: 'Tamam' }]);
       return;
     }
-    try { await store.claimSlot(t.id, slotId); } catch (e) { /* cevrimdisi: oynatiyor kaydi olmadan devam */ }
+    // Oynatiyor kaydi arka planda: mac ekrani aga beklemeden acilir (basarisizlik onemsiz).
+    Promise.resolve().then(() => store.claimSlot(t.id, slotId)).catch(() => {});
     startMatch(ctx, {
       start: t.start_score,
       teams: s.teams.map(ti => ({ name: t.teams[ti].name, players: t.teams[ti].players })),
@@ -289,14 +290,22 @@ export function renderTournament(root, ctx) {
       if (v >= 2 && v <= 9999) draft.start = v;
       for (const c of root.querySelectorAll('[data-start]')) c.classList.toggle('on', +c.dataset.start === draft.start);
       el.classList.toggle('on', !PRESETS.includes(draft.start));
+      el.setAttribute('aria-invalid', String(!(v >= 2 && v <= 9999) && el.value !== ''));
     }
+  };
+  // Gecersiz sayi alanda kalmasin: odak cikinca gecerli degere don.
+  const onChange = e => {
+    if (e.target.id !== 'tn-custom') return;
+    e.target.value = PRESETS.includes(draft.start) ? '' : String(draft.start);
+    e.target.setAttribute('aria-invalid', 'false');
   };
   root.addEventListener('click', onClick);
   root.addEventListener('input', onInput);
+  root.addEventListener('change', onChange);
 
   // Maclar ve oynatiyor kayitlari degisince bagli gorunumleri tazele (form yazarken dokunma).
   const unsub = sync.onChange(() => { if (mode === 'main') paint(); });
   paint();
   sync.refresh();
-  return () => { alive = false; unsub(); closeSheet(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); };
+  return () => { alive = false; unsub(); closeSheet(); root.removeEventListener('click', onClick); root.removeEventListener('input', onInput); root.removeEventListener('change', onChange); };
 }
