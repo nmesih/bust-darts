@@ -141,14 +141,10 @@ input.tn{font-weight:700;font-size:18px;background:transparent;border-color:tran
 <div id="app"><p style="padding:24px;color:#9ba79f">Yükleniyor…</p></div>
 <div id="flash" aria-live="assertive"></div>
 <div id="modal" class="modal" hidden><div class="box" role="dialog" aria-modal="true"><h3 id="mt"></h3><p id="mp"></p><div class="mb" id="mbs"></div></div></div>
-<script>
-{
-const COL=['#e2392d','#1fa35b','#e9dcbc','#4b8ff0'];
-const TX=['#fff','#fff','#141414','#fff'];
+<script type="module">
+import {COL,TX,$,esc,ls,buzz,uuid} from './js/util.js';
+import {newGame,submit as engineSubmit,undo as engineUndo} from './js/game.js';
 const PRESETS=[201,301,501,701];
-const $=s=>document.querySelector(s);
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const app=$('#app');
 let cfg=ls.get('dart.cfg');
 if(!cfg||!Array.isArray(cfg.teams))cfg={start:301,teams:[{name:'Takım 1',players:['','']},{name:'Takım 2',players:['','']}]};
@@ -156,7 +152,6 @@ let S=null,entry='',wl=null,mFns=[];
 
 const saveCfg=()=>ls.set('dart.cfg',cfg);
 const save=()=>ls.set('dart.game',S);
-const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 async function wake(){try{if('wakeLock' in navigator&&!wl){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null})}}catch(e){}}
 
 function board(){
@@ -205,9 +200,9 @@ function renderSetup(){
 }
 
 function startGame(starter){
-  const teams=cfg.teams.map((t,i)=>({name:t.name.trim()||`Takım ${i+1}`,c:i,rem:cfg.start,pi:0,
-    players:t.players.map((p,j)=>({name:p.trim()||`Oyuncu ${j+1}`,total:0,turns:0,best:0,busts:0}))}));
-  S={screen:'game',start:cfg.start,teams,ti:starter,starter,round:1,log:[],hist:[],winner:null};
+  const teams=cfg.teams.map((t,i)=>({name:t.name.trim()||`Takım ${i+1}`,
+    players:t.players.map((p,j)=>({id:uuid(),name:p.trim()||`Oyuncu ${j+1}`}))}));
+  S=newGame(cfg.start,teams,starter);
   entry='';save();render();wake();
 }
 
@@ -242,29 +237,20 @@ function shake(){const e=$('#entry');e.classList.remove('err');void e.offsetWidt
 
 function submit(v){
   if(!S||S.screen!=='game'||!Number.isInteger(v))return;
-  if(v>180){shake();return}
-  const snap={...S};delete snap.hist;
-  S.hist.push(JSON.stringify(snap));if(S.hist.length>300)S.hist.shift();
-  const t=S.teams[S.ti],p=t.players[t.pi],e={t:S.ti,p:t.pi,v,r:S.round};
-  p.turns++;
-  if(v>t.rem){
-    p.busts++;e.bust=1;
-    const nx=S.teams[(S.ti+1)%S.teams.length];
+  const r=engineSubmit(S,v);
+  if(r==='invalid'){shake();return}
+  if(r==='bust'){
+    const e=S.log[S.log.length-1],t=S.teams[e.t],p=t.players[e.p],nx=S.teams[S.ti];
     flash('BUST',`${p.name} ${v} attı, ${t.rem} lazımdı. Sıra ${nx.name} takımında.`);buzz([90,60,90]);
-  }else{
-    t.rem-=v;p.total+=v;p.best=Math.max(p.best,v);
-    if(t.rem===0){e.win=1;S.log.push(e);S.winner=S.ti;S.screen='end';entry='';save();render();buzz([60,40,60,40,200]);return}
   }
-  S.log.push(e);
-  t.pi=(t.pi+1)%t.players.length;
-  S.ti=(S.ti+1)%S.teams.length;
-  if(S.ti===S.starter)S.round++;
   entry='';save();render();
+  if(r==='win')buzz([60,40,60,40,200]);
 }
 
 function undo(){
-  if(!S||!S.hist||!S.hist.length)return;
-  const h=S.hist;const prev=JSON.parse(h.pop());prev.hist=h;S=prev;entry='';save();render();
+  const prev=engineUndo(S);
+  if(!prev)return;
+  S=prev;entry='';save();render();
 }
 
 function renderEnd(){
@@ -359,10 +345,8 @@ function start(d){
   if(S&&!Array.isArray(S.hist))S.hist=[];
   render();
 }
-try{window.claude?.hot?.snapshot?.(()=>S||{})}catch(e){}
-window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+start();
 if('serviceWorker' in navigator&&/^(https:|http:\/\/localhost)/.test(location.href)){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{})})}
-}
 </script>
 </body>
 </html>
