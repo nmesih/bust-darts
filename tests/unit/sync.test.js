@@ -195,3 +195,142 @@ test('onChange fires and unsubscribes', async () => {
   sync.addPlayer({ name: 'Veli', emoji: 'x', color: '#fff' });
   assert.equal(n, k);
 });
+
+test('flush on empty queue does not wedge later flushes', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const sync = createSync({ store, storage, now });
+  assert.deepEqual(await sync.flush(), { sent: 0, failed: [], rejected: [] });
+  sync.finishMatch(mkMatch(10, p1.id, p2.id));
+  assert.equal((await sync.flush()).sent, 1);
+  assert.equal(sync.pending(), 0);
+});
+
+test('back-to-back flush on empty queue shares one run and the next flush works', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const sync = createSync({ store, storage, now });
+  const a = sync.flush(), b = sync.flush();
+  assert.equal(a, b);
+  await a;
+  sync.finishMatch(mkMatch(10, p1.id, p2.id));
+  assert.equal((await sync.flush()).sent, 1);
+});
+
+test('auth error keeps the job queued and does not record a failure (I3)', async () => {
+  const { storage, raw, store } = await setup();
+  let authFail = true;
+  const s2 = new Proxy(store, { get: (t, k) => (k === 'saveMatch' ? async (...a) => { if (authFail) throw new StoreError('auth'); return t.saveMatch(...a); } : t[k]) });
+  const sync = createSync({ store: s2, storage, now });
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  sync.finishMatch(mkMatch(10, p1.id, p2.id));
+  const r = await sync.flush();
+  assert.equal(r.sent, 0);
+  assert.equal(sync.pending(), 1);
+  assert.equal(sync.statusOf(id(10)), 'queued');
+  assert.equal(sync.failedCount(), 0);
+  authFail = false;
+  assert.equal((await sync.flush()).sent, 1);
+  assert.equal(sync.statusOf(id(10)), 'sent');
+});
+
+test('permanently rejected match is recorded in bust.failed and survives reload (I3)', async () => {
+  const { storage, store } = await setup();
+  const bad = new Proxy(store, { get: (t, k) => (k === 'saveMatch' ? async () => { throw new StoreError('invalid'); } : t[k]) });
+  const sync = createSync({ store: bad, storage, now });
+  assert.equal(sync.statusOf(id(10)), 'sent');
+  sync.finishMatch(mkMatch(10, id(1), id(2)));
+  assert.equal(sync.statusOf(id(10)), 'queued');
+  await sync.flush();
+  assert.equal(sync.statusOf(id(10)), 'failed');
+  assert.equal(sync.failedCount(), 1);
+  assert.equal(createSync({ store: bad, storage, now }).statusOf(id(10)), 'failed');
+  // failed match is not shown as counted after the follow-up refresh (M7)
+  assert.equal(sync.data.matches.some(m => m.id === id(10)), false);
+  sync.clearFailed();
+  assert.equal(sync.failedCount(), 0);
+});
+
+test('unknown error is retried and dropped after MAX_TRIES (I3)', async () => {
+  const { storage, store } = await setup();
+  const bad = new Proxy(store, { get: (t, k) => (k === 'saveMatch' ? async () => { throw new Error('boom'); } : t[k]) });
+  const sync = createSync({ store: bad, storage, now });
+  sync.finishMatch(mkMatch(10, id(1), id(2)));
+  for (let i = 0; i < 4; i++) { await sync.flush(); assert.equal(sync.pending(), 1); }
+  await sync.flush();
+  assert.equal(sync.pending(), 0);
+  assert.equal(sync.statusOf(id(10)), 'failed');
+});
+
+// saveMatch gecikmeli: gonderim sirasinda olusan olaylari simule eder.
+const slowSave = (store, ms) => new Proxy(store, { get: (t, k) => (k === 'saveMatch' ? async (...a) => { await new Promise(r => setTimeout(r, ms)); return t.saveMatch(...a); } : t[k]) });
+
+test('retract while the send is in flight ends with the server copy deleted (I4)', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const sync = createSync({ store: slowSave(store, 40), storage, now });
+  const rec = mkMatch(10, p1.id, p2.id);
+  sync.finishMatch(rec);
+  const f = sync.flush();
+  await new Promise(r => setTimeout(r, 10));
+  sync.retractMatch(rec.id);
+  await f;
+  const server = await raw.listMatches();
+  assert.equal(server.length, 1);
+  assert.ok(server[0].deleted_at);
+  assert.equal(sync.pending(), 0);
+  await sync.refresh();
+  const lb = leaderboard(sync.data.matches.filter(m => !m.deleted_at), sync.data.players, 'all', NOW);
+  assert.equal([...lb.ranked, ...lb.few].find(x => x.player.id === p1.id)?.played ?? 0, 0);
+});
+
+test('retract and re-finish while the send is in flight keeps one live match (I4)', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const sync = createSync({ store: slowSave(store, 40), storage, now });
+  const rec = mkMatch(10, p1.id, p2.id);
+  sync.finishMatch(rec);
+  const f = sync.flush();
+  await new Promise(r => setTimeout(r, 10));
+  sync.retractMatch(rec.id);
+  sync.finishMatch(rec);
+  await f;
+  const live = (await raw.listMatches()).filter(m => !m.deleted_at);
+  assert.equal(live.length, 1);
+});
+
+test('onRemap reports the old and new id when an offline guest merges (I5)', async () => {
+  const { storage, raw, store, flag } = await setup();
+  const ali = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const sync = createSync({ store, storage, now });
+  await sync.refresh();
+  flag.offline = true;
+  const dup = sync.addPlayer({ name: 'ALİ', emoji: 'y', color: '#000' });
+  flag.offline = false;
+  const seen = [];
+  const off = sync.onRemap((from, to) => seen.push([from, to]));
+  await sync.flush();
+  assert.deepEqual(seen, [[dup.id, ali.id]]);
+  off();
+});
+
+test('refreshIfStale throttles and refresh failure flips state.refreshOk (I2)', async () => {
+  const { storage, store, flag } = await setup();
+  let t = NOW.getTime();
+  const sync = createSync({ store, storage, now: () => new Date(t) });
+  assert.equal(await sync.refreshIfStale(60000), true);
+  t += 30000;
+  assert.equal(await sync.refreshIfStale(60000), null);
+  t += 31000;
+  flag.offline = true;
+  assert.equal(await sync.refreshIfStale(60000), false);
+  assert.equal(sync.state.refreshOk, false);
+  flag.offline = false;
+  await sync.refresh();
+  assert.equal(sync.state.refreshOk, true);
+});

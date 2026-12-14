@@ -2,12 +2,17 @@
 //
 // Is turleri: {kind:'player', player}, {kind:'match', rec}, {kind:'tmatch', rec}, {kind:'delete', id}.
 // Sira sirayla islenir; 'offline' (ya da ag TypeError'u) akisi durdurur, is basta kalir.
-// Diger hatalarda is atilir ve failed'a yazilir.
+// Kalici hatalarda (invalid/conflict/forbidden/not_found) is atilir ve 'bust.failed'a yazilir; auth ve bilinmeyen
+// hatalarda is sirada kalir, akis durur (bilinmeyenlerde MAX_TRIES denemeden sonra atilir).
 
 import { uuid, sameName } from './util.js';
 
 const CACHE_KEY = 'bust.cache';
 const QUEUE_KEY = 'bust.queue';
+const FAILED_KEY = 'bust.failed';
+const PERMANENT = new Set(['invalid', 'conflict', 'forbidden', 'not_found']);
+const MAX_TRIES = 5;
+const REFRESH_MIN_MS = 60000;
 const clone = v => JSON.parse(JSON.stringify(v));
 
 export function createSync({ store, storage, now = () => new Date() }) {
@@ -23,12 +28,19 @@ export function createSync({ store, storage, now = () => new Date() }) {
     fetchedAt: cache.fetchedAt || null,
   };
   let queue = Array.isArray(read(QUEUE_KEY, [])) ? read(QUEUE_KEY, []) : [];
+  let failedList = Array.isArray(read(FAILED_KEY, [])) ? read(FAILED_KEY, []) : [];
   const listeners = new Set();
   const rejectedFns = new Set();
+  const remapFns = new Set();
+  const isM = j => j.kind === 'match' || j.kind === 'tmatch';
+  let running = null; // gonderimi suren is
+  let lastTry = 0;
+  const state = { refreshOk: true };
 
   const persistQueue = () => write(QUEUE_KEY, queue);
   const emit = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) {} } };
-  const pending = () => queue.filter(j => j.kind === 'match' || j.kind === 'tmatch').length;
+  const pending = () => queue.filter(isM).length;
+  const persistFailed = () => write(FAILED_KEY, failedList);
   const changed = () => { persistQueue(); emit(); };
 
   const putMatch = rec => {
@@ -56,7 +68,20 @@ export function createSync({ store, storage, now = () => new Date() }) {
     claims: data.claims, fetchedAt: data.fetchedAt,
   });
 
-  async function refresh() {
+  let refreshing = null;
+  function refresh() {
+    if (refreshing) return refreshing;
+    refreshing = doRefresh().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  // Son denemeden beri minMs gecmediyse hicbir sey yapmaz.
+  function refreshIfStale(minMs = REFRESH_MIN_MS) {
+    if (refreshing || now().getTime() - lastTry < minMs) return refreshing || Promise.resolve(null);
+    return refresh();
+  }
+
+  async function doRefresh() {
+    lastTry = now().getTime();
     try {
       const [players, matches, tournaments] = await Promise.all([
         store.listPlayers(), store.listMatches(), store.listTournaments(),
@@ -67,9 +92,12 @@ export function createSync({ store, storage, now = () => new Date() }) {
       data.claims = claims; data.fetchedAt = now().toISOString();
       saveCache();
       reapply();
+      state.refreshOk = true;
       emit();
       return true;
     } catch (e) {
+      state.refreshOk = false;
+      emit();
       return false;
     }
   }
@@ -84,16 +112,24 @@ export function createSync({ store, storage, now = () => new Date() }) {
 
   function finishMatch(rec) {
     const r = clone({ ...rec, deleted_at: null });
-    queue = queue.filter(j => !((j.kind === 'match' || j.kind === 'tmatch') && j.rec.id === r.id));
+    // Gonderimi suren is kalir (sonradan gelen is onun ustune yazar); digerleri yenilenir.
+    queue = queue.filter(j => !(isM(j) && j.rec.id === r.id && j !== running));
+    failedList = failedList.filter(f => f.id !== r.id);
+    persistFailed();
     queue.push({ kind: r.tournament_id ? 'tmatch' : 'match', rec: r });
     putMatch(clone(r));
     changed();
   }
 
   function retractMatch(id) {
-    const queued = queue.some(j => (j.kind === 'match' || j.kind === 'tmatch') && j.rec.id === id);
-    if (queued) queue = queue.filter(j => !((j.kind === 'match' || j.kind === 'tmatch') && j.rec.id === id));
-    else queue.push({ kind: 'delete', id });
+    const before = queue.length;
+    queue = queue.filter(j => !(isM(j) && j.rec.id === id && j !== running));
+    const removed = before - queue.length;
+    const inflight = !!running && isM(running) && running.rec.id === id && queue.includes(running);
+    // Zaten gonderilmis ya da su an gonderilen mac icin silme isi, gonderimden sonra calisir.
+    if (!removed || inflight) queue.push({ kind: 'delete', id });
+    failedList = failedList.filter(f => f.id !== id);
+    persistFailed();
     const m = data.matches.find(x => x.id === id);
     if (m) m.deleted_at = now().toISOString();
     changed();
@@ -106,6 +142,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
     };
     for (const j of queue) if (j.rec) fix(j.rec);
     for (const m of data.matches) fix(m);
+    for (const fn of [...remapFns]) { try { fn(from, to); } catch (e) {} }
   };
 
   const isStop = e => (e && e.name === 'StoreError' && e.code === 'offline')
@@ -147,16 +184,27 @@ export function createSync({ store, storage, now = () => new Date() }) {
       try {
         while (queue.length) {
           const j = queue[0];
+          running = j;
           try {
             await runJob(j, out);
           } catch (e) {
             if (isStop(e)) break;
-            out.failed.push({ kind: j.kind, id: j.rec ? j.rec.id : j.id || j.player.id, code: e && e.code ? e.code : 'error', message: e && e.message });
+            const code = e && e.code ? e.code : 'error';
+            if (!PERMANENT.has(code)) {
+              // Gecici ya da oturum hatasi: is sirada kalir, akis durur. Bilinmeyen hata tekrarlanirsa atilir.
+              j.tries = (j.tries || 0) + (code === 'auth' ? 0 : 1);
+              if (j.tries < MAX_TRIES) { changed(); break; }
+            }
+            const f = { kind: j.kind, id: j.rec ? j.rec.id : j.id || j.player.id, code, message: e && e.message };
+            out.failed.push(f);
+            if (j.kind !== 'delete') { failedList.push(f); persistFailed(); }
+          } finally {
+            running = null;
           }
           queue = queue.filter(x => x !== j);
           changed();
         }
-        if (out.sent || out.rejected.length) await refresh();
+        if (out.sent || out.rejected.length || out.failed.length) await refresh();
         if (out.rejected.length) for (const fn of [...rejectedFns]) { try { fn(out.rejected.slice()); } catch (e) {} }
       } finally {
         inflight = null;
@@ -167,7 +215,17 @@ export function createSync({ store, storage, now = () => new Date() }) {
   }
 
   return {
-    data, refresh, addPlayer, finishMatch, retractMatch, flush, pending,
+    data, state, refresh, refreshIfStale, addPlayer, finishMatch, retractMatch, flush, pending,
+    // Mac kaydinin durumu: 'queued' (gonderilmeyi bekliyor) | 'failed' (atildi) | 'sent'.
+    statusOf(id) {
+      if (queue.some(j => isM(j) && j.rec.id === id)) return 'queued';
+      return failedList.some(f => f.id === id) ? 'failed' : 'sent';
+    },
+    failedCount: () => failedList.length,
+    failed: () => failedList.slice(),
+    clearFailed() { failedList = []; persistFailed(); emit(); },
+    // Cevrimdisi misafir sunucudaki oyuncuyla birlesince cagrilir: fn(eskiId, yeniId).
+    onRemap(fn) { remapFns.add(fn); return () => remapFns.delete(fn); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     // Sunucunun kabul etmedigi turnuva maclari icin (maç ligde kalir): fn(matchIds[]).
     onRejected(fn) { rejectedFns.add(fn); return () => rejectedFns.delete(fn); },
