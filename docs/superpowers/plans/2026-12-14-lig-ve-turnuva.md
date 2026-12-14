@@ -111,7 +111,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 1: Test altyapısı ve maç motorunun ayrılması
+### Task 1: Test altyapısı ve maç motorunun ayrılması
 
 **Dosyalar:**
 - Oluştur: `package.json`, `playwright.config.js`, `js/util.js`, `js/game.js`, `tests/unit/game.test.js`, `tests/e2e/smoke.spec.js`
@@ -143,7 +143,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 2: Avatarlar ve istatistik
+### Task 2: Avatarlar ve istatistik
 
 **Dosyalar:** Oluştur `js/avatars.js`, `js/stats.js`, `tests/unit/stats.test.js`, `tests/unit/avatars.test.js`
 
@@ -172,7 +172,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 3: Takım kurucu
+### Task 3: Takım kurucu
 
 **Dosyalar:** Oluştur `js/teams.js`, `tests/unit/teams.test.js`
 
@@ -192,7 +192,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 4: Turnuva ağacı
+### Task 4: Turnuva ağacı
 
 **Dosyalar:** Oluştur `js/bracket.js`, `tests/unit/bracket.test.js`
 
@@ -218,7 +218,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 5: Kullanıcı adı ve isim kuralları
+### Task 5: Kullanıcı adı ve isim kuralları
 
 **Dosyalar:** Değiştir `js/util.js`; Oluştur `tests/unit/names.test.js`
 
@@ -235,7 +235,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 6: Store sözleşmesi ve MemoryStore
+### Task 6: Store sözleşmesi ve MemoryStore
 
 **Dosyalar:** Oluştur `js/store-memory.js`, `tests/contract/store.contract.js`, `tests/unit/store-memory.test.js`
 
@@ -266,7 +266,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 7: Senkron katmanı (önbellek + gönderim sırası)
+### Task 7: Senkron katmanı (önbellek + gönderim sırası)
 
 **Dosyalar:** Oluştur `js/sync.js`, `tests/unit/sync.test.js`
 
@@ -292,7 +292,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 8: Uygulama kabuğu ve store seçimi
+### Task 8: Uygulama kabuğu ve store seçimi
 
 **Dosyalar:** Oluştur `js/config.js`, `js/app.js`, `js/ui/shell.js`; Değiştir `index.html` (yalnız kabuk + CSS kalır, ekran kodu `js/ui/*`'a taşınır; mevcut kurulum/maç/sonuç ekranları şimdilik `js/ui/play.js`'e olduğu gibi taşınır)
 
@@ -308,7 +308,7 @@ Tüm metotlar async.
 
 ---
 
-### Görev 9: Giriş, kayıt, sahiplenme, avatar seçici
+### Task 9: Giriş, kayıt, sahiplenme, avatar seçici
 
 **Dosyalar:** Oluştur `js/ui/auth.js`, `tests/e2e/auth.spec.js`
 
@@ -324,7 +324,7 @@ Davranış (tasarım §6.1): `#davet=KOD` hash'ten okunur, `localStorage['bust.i
 
 ---
 
-### Görev 10: Oyna: oyuncu seçici, takım kurucu, maç ve sonuç
+### Task 10: Oyna: oyuncu seçici, takım kurucu, maç ve sonuç
 
 **Dosyalar:** Değiştir `js/ui/play.js`; Oluştur `tests/e2e/play.spec.js`
 
@@ -351,7 +351,7 @@ Davranış (tasarım §6.3-6.5, §8.6):
 
 ---
 
-### Görev 11: Tablo ve oyuncu kartı
+### Task 11: Tablo ve oyuncu kartı
 
 **Dosyalar:** Oluştur `js/ui/table.js`, `tests/e2e/table.spec.js`
 
@@ -365,7 +365,7 @@ Davranış (tasarım §6.6-6.7): filtre "Bu ay / Tüm zamanlar" (varsayılan Bu 
 
 ---
 
-### Görev 12: Ben ekranı, yedek ve yönetici araçları
+### Task 12: Ben ekranı, yedek ve yönetici araçları
 
 **Dosyalar:** Oluştur `js/ui/me.js`, `tests/e2e/me.spec.js`
 
@@ -377,7 +377,7 @@ Davranış (tasarım §6.7, §6.9, §6.10): kendi kartım (Görev 11 kartı), av
 
 ---
 
-### Görev 13: Turnuva ekranları
+### Task 13: Turnuva ekranları
 
 **Dosyalar:** Oluştur `js/ui/tournament.js`, `tests/e2e/tournament.spec.js`
 
@@ -391,7 +391,7 @@ Davranış (tasarım §6.8): aktif yoksa "Yeni turnuva" + "Şampiyonlar" listesi
 
 ---
 
-### Görev 14: Service worker
+### Task 14: Service worker
 
 **Dosyalar:** Değiştir `sw.js`; Oluştur `tests/e2e/offline.spec.js`
 
@@ -404,7 +404,7 @@ Davranış (tasarım §6.8): aktif yoksa "Yeni turnuva" + "Şampiyonlar" listesi
 
 ---
 
-### Görev 15: Supabase şeması, RLS ve RPC'ler (canlı proje)
+### Task 15: Supabase şeması, RLS ve RPC'ler (canlı proje)
 
 > **🙋 Mesih'ten önce gerekenler (bu görev başlamadan Sadıc ister):** (1) Supabase'te yeni ücretsiz proje (bölge Frankfurt / eu-central-1), (2) terminalde kendisi `npx supabase login`, (3) `npx supabase link --project-ref <ref>` (DB şifresini kendisi girer), (4) Authentication → Providers → Email: "Confirm email" kapalı, (5) proje URL'si ve anon anahtarını Sadıc'a verir (ikisi de herkese açık değerler). Ajan bu adımları yapmaz, şifre ya da `service_role` anahtarı istemez.
 
@@ -426,7 +426,7 @@ Davranış (tasarım §6.8): aktif yoksa "Yeni turnuva" + "Şampiyonlar" listesi
 
 ---
 
-### Görev 16: SupabaseStore, şifre sıfırlama ve canlı sözleşme testleri
+### Task 16: SupabaseStore, şifre sıfırlama ve canlı sözleşme testleri
 
 **Dosyalar:** Oluştur `js/store-supabase.js`, `vendor/supabase.js`, `supabase/functions/admin-reset-password/index.ts`, `tests/db/store-supabase.test.js`, `tests/db/rls.test.js`
 
@@ -443,7 +443,7 @@ Davranış (tasarım §6.8): aktif yoksa "Yeni turnuva" + "Şampiyonlar" listesi
 
 ---
 
-### Görev 17: Uyandırma görevi ve kurulum belgesi
+### Task 17: Uyandırma görevi ve kurulum belgesi
 
 **Dosyalar:** Oluştur `.github/workflows/keepalive.yml`, `.github/keepalive`; Değiştir `README.md`
 
@@ -456,7 +456,7 @@ Davranış (tasarım §6.8): aktif yoksa "Yeni turnuva" + "Şampiyonlar" listesi
 
 ---
 
-### Görev 18: Uçtan uca doğrulama ve yayına hazırlık
+### Task 18: Uçtan uca doğrulama ve yayına hazırlık
 
 - [ ] **Adım 1:** `npm test`, `npm run e2e`, `node --test tests/db/` → hepsi PASS. Çıktılar Sadıc'a raporlanır.
 - [ ] **Adım 2:** Canlı store ile tarayıcıda elle tur (testçi ajan, Playwright ile `?store` olmadan, `test_` kullanıcılarıyla): kayıt → misafir ekle → maç oyna → tablo → ikinci tarayıcı bağlamında aynı tabloyu gör → 3 takımlı turnuva baştan sona → çevrimdışı maç ve geri gönderim.
