@@ -30,7 +30,7 @@ export function renderMe(root, ctx) {
       + '<div class="row2"><input class="t" id="me-name" maxlength="20" autocomplete="off"><button type="button" class="btn" id="me-name-ok">Kaydet</button></div>'
       + '<p class="au-err" id="me-name-err" role="alert"></p>'
       + '<div class="lbl">Avatar</div><div id="me-av"></div>';
-    disposeCard = renderPlayerCard(box.querySelector('#me-card'), ctx, session.playerId);
+    disposeCard = renderPlayerCard(box.querySelector('#me-card'), ctx, session.playerId, { edit: false });
     const me = pl();
     const input = box.querySelector('#me-name');
     input.value = me ? me.name : '';

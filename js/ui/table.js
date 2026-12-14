@@ -1,8 +1,9 @@
 // Tablo sekmesi: lig siralamasi ve oyuncu karti. Karti Ben ekrani da kullanir (renderPlayerCard).
-import { esc } from '../util.js';
+import { esc, validPlayerName } from '../util.js';
 import { avatarHtml } from '../avatars.js';
 import { leaderboard, playerStats, playerMatches, periodFilter } from '../stats.js';
 import { canDeleteMatch } from '../bracket.js';
+import { avatarPicker, errorText } from './auth.js';
 
 const nf1 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtAvg = v => nf1.format(v);
@@ -17,7 +18,7 @@ const COLS = [
   { key: 'best', label: 'En yük.' },
 ];
 
-const formDots = form => `<span class="form" aria-label="Son maçlar">${form.map(f => `<i class="${f === 'W' ? 'w' : 'l'}"></i>`).join('')}</span>`;
+const formDots = form => `<span class="form" role="img" aria-label="Son maçlar: ${form.map(f => (f === 'W' ? 'galibiyet' : 'mağlubiyet')).join(', ') || 'yok'}">${form.map(f => `<i class="${f === 'W' ? 'w' : 'l'}"></i>`).join('')}</span>`;
 
 function periodSeg(period) {
   return `<div class="seg" role="group" aria-label="Dönem">`
@@ -34,9 +35,9 @@ export function renderTable(root, ctx) {
 
   const row = (r, i) => `<button type="button" class="lrow" data-player="${esc(r.player.id)}">`
     + `<span class="rk">${i == null ? '' : i + 1}</span>${avatarHtml(r.player, 'sm')}`
-    + `<span class="nm">${esc(r.player.name)}</span>`
+    + `<span class="nm"><b class="n">${esc(r.player.name)}</b>${formDots(r.form)}</span>`
     + `<span class="c">${r.played}</span><span class="c">${r.wins}</span><span class="c">${fmtPct(r.winPct)}</span>`
-    + `<span class="c">${fmtAvg(r.avg)}</span><span class="c">${r.best}</span>${formDots(r.form)}</button>`;
+    + `<span class="c">${fmtAvg(r.avg)}</span><span class="c">${r.best}</span></button>`;
 
   function paint() {
     if (!alive || card) return;
@@ -47,7 +48,7 @@ export function renderTable(root, ctx) {
     const empty = !ranked.length && !lb.few.length;
     const head = `<div class="lhead"><span class="rk"></span><span class="av"></span><span class="nm"></span>`
       + COLS.map(c => `<button type="button" class="c" data-sort="${c.key}" aria-pressed="${sortKey === c.key}">${c.label}</button>`).join('')
-      + `<span class="form-h">Form</span></div>`;
+      + `</div>`;
     let body;
     if (empty) {
       body = period === 'month'
@@ -82,8 +83,36 @@ export function renderTable(root, ctx) {
   };
 }
 
+// Oyuncu duzenleme alt sayfasi (ad + avatar). Misafiri herkes, kendi oyuncusunu sahibi, hepsini yonetici duzenler.
+function editPlayerSheet({ player, store, sync }) {
+  const el = document.createElement('div');
+  el.id = 'sheet'; el.className = 'modal sheet';
+  el.innerHTML = '<div class="box" role="dialog" aria-modal="true"><h3>Oyuncuyu düzenle</h3>'
+    + '<label class="lbl" for="ep-name">Ad</label><input class="t" id="ep-name" maxlength="20" autocomplete="off">'
+    + '<div class="lbl">Avatar</div><div id="ep-av"></div><p class="au-err" id="ep-err" role="alert"></p>'
+    + '<div class="mb"><button type="button" class="red" id="ep-ok">Kaydet</button><button type="button" data-close>Vazgeç</button></div></div>';
+  let av = { emoji: player.emoji, color: player.color };
+  el.querySelector('#ep-name').value = player.name;
+  el.querySelector('#ep-av').append(avatarPicker({ current: player, onPick: a => { av = a; } }));
+  const close = () => el.remove();
+  el.addEventListener('click', async e => {
+    if (e.target === el || e.target.closest('[data-close]')) { close(); return; }
+    if (!e.target.closest('#ep-ok')) return;
+    const err = el.querySelector('#ep-err'), name = el.querySelector('#ep-name').value.trim();
+    err.textContent = '';
+    if (!validPlayerName(name)) { err.textContent = 'Geçerli bir oyuncu adı yaz'; return; }
+    const patch = { emoji: av.emoji, color: av.color };
+    if (name !== player.name) patch.name = name;
+    try { await store.updatePlayer(player.id, patch); } catch (x) { err.textContent = errorText(x, 'player'); return; }
+    close();
+    await sync.refresh();
+  });
+  document.body.append(el);
+  el.querySelector('#ep-name').focus();
+}
+
 export function renderPlayerCard(root, ctx, playerId, opts = {}) {
-  const { sync, store, modal } = ctx;
+  const { sync, store, modal, session } = ctx;
   let period = opts.period || 'all';
   let alive = true;
 
@@ -103,7 +132,7 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
       const t = m.tournament_id && tournaments.find(x => x.id === m.tournament_id);
       const ok = !t || canDeleteMatch(t, matches, m.id);
       return `<li class="mrow"><span class="d">${esc(dayFmt.format(new Date(m.played_at)))}</span>`
-        + `<span class="tm">${m.teams.map((x, i) => `<span class="${i === m.winner_team ? 'win' : ''}">${esc(x.name)}</span>`).join(' - ')}</span>`
+        + `<span class="tm">${m.teams.map((x, i) => `<span class="${i === m.winner_team ? 'tw' : ''}">${esc(x.name)}</span>`).join(' - ')}</span>`
         + `<span class="res ${won ? 'w' : 'l'}">${won ? 'Kazandı' : 'Kaybetti'}</span>`
         + `<button type="button" class="del" data-del="${esc(m.id)}" aria-label="Maçı sil"${ok ? '' : ' disabled'}>Sil</button>`
         + (ok ? '' : `<small class="why">Sonraki turda oynandığı için silinemez</small>`) + `</li>`;
@@ -111,7 +140,9 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
     root.innerHTML = `<div class="pcard">`
       + (opts.onBack ? `<button type="button" class="back" data-back>‹ Tablo</button>` : '')
       + `<div class="phead">${avatarHtml(player, 'lg')}<div><h2>${esc(player ? player.name : 'Oyuncu')}</h2>`
-      + (champs ? `<span class="trophy">🏆 x ${champs}</span>` : '') + `</div></div>`
+      + (champs ? `<span class="trophy">🏆 x ${champs}</span>` : '') + `</div>`
+      + (player && opts.edit !== false && (!player.user_id || (session && (session.userId === player.user_id || session.isAdmin)))
+        ? `<button type="button" class="ib" data-edit>Düzenle</button>` : '') + `</div>`
       + periodSeg(period)
       + (s.played ? `<div class="stats">${stat(s.played, 'Maç')}${stat(s.wins, 'Galibiyet')}${stat(fmtPct(s.winPct), 'Galibiyet %')}`
         + `${stat(s.turns, 'Toplam tur')}${stat(s.total, 'Toplam skor')}${stat(fmtAvg(s.avg), 'Ortalama')}${stat(s.best, 'En yüksek tur')}`
@@ -136,6 +167,11 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
 
   const onClick = e => {
     if (e.target.closest('[data-back]')) { opts.onBack && opts.onBack(); return; }
+    if (e.target.closest('[data-edit]')) {
+      const player = sync.data.players.find(p => p.id === playerId);
+      if (player) editPlayerSheet({ player, store, sync });
+      return;
+    }
     const per = e.target.closest('[data-period]');
     if (per) { period = per.dataset.period; paint(); return; }
     const d = e.target.closest('[data-del]');
