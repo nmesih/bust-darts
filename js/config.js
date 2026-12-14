@@ -1,6 +1,6 @@
-// Supabase baglantisi (Gorev 15'te doldurulur). Anon anahtari aciktir, gizli degildir.
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+// Supabase baglantisi. Anon anahtari aciktir, gizli degildir (guvenlik RLS ile saglanir).
+export const SUPABASE_URL = 'https://jsdmthkbgtwovnqtsdbf.supabase.co';
+export const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpzZG10aGtiZ3R3b3ZucXRzZGJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNzk1MTgsImV4cCI6MjExMjg1NTUxOH0.Yk2P-3MEAsxzzgzwLw_gzxjGmDu39QqhW3n9D9xalDY';
 
 import { createMemoryStore } from './store-memory.js';
 
