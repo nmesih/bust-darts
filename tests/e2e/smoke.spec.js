@@ -1,14 +1,17 @@
 import { test, expect } from '@playwright/test';
-import { seedLoggedIn } from './helpers.js';
+import { seedLoggedIn, PLAYERS, ALI, BERK, pickInto } from './helpers.js';
 
 const enter = async (page, digits) => {
   for (const d of digits) await page.locator(`[data-k="${d}"]`).click();
 };
 
 test('legacy flow still works', async ({ page }) => {
-  await seedLoggedIn(page);
+  await page.addInitScript(() => localStorage.setItem('bust.a2hs', '1'));
+  await seedLoggedIn(page, { players: PLAYERS });
   await page.goto('/?store=memory');
   await page.locator('[data-start="201"]').click();
+  await pickInto(page, '0-0', ALI);
+  await pickInto(page, '1-0', BERK);
   await page.locator('#go').click();
 
   // A 180 -> 21 left, B 180 -> 21 left

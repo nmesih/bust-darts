@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { seedLoggedIn } from './helpers.js';
+import { seedLoggedIn, PLAYERS, ALI, BERK, pickInto } from './helpers.js';
 
 const rec = {
   id: '22222222-2222-4222-8222-222222222222', played_at: '2026-12-14T10:00:00.000Z', start_score: 301,
@@ -33,9 +33,11 @@ test('tabs switch and status shows pending', async ({ page, context }) => {
 });
 
 test('tab bar and status hide during a match', async ({ page }) => {
-  await seedLoggedIn(page);
+  await seedLoggedIn(page, { players: PLAYERS });
   await page.goto('/?store=memory');
   await expect(page.locator('#tabs')).toBeVisible();
+  await pickInto(page, '0-0', ALI);
+  await pickInto(page, '1-0', BERK);
   await page.locator('#go').click();
   await expect(page.locator('#entry')).toBeVisible();
   await expect(page.locator('#tabs')).toBeHidden();

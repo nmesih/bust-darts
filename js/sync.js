@@ -141,6 +141,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
   function flush() {
     if (inflight) return inflight;
     inflight = (async () => {
+      await null; // finally, atamadan once calisip inflight'i takili birakmasin
       const out = { sent: 0, failed: [], rejected: [] };
       try {
         while (queue.length) {
