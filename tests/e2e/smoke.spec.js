@@ -1,11 +1,13 @@
 import { test, expect } from '@playwright/test';
+import { seedLoggedIn } from './helpers.js';
 
 const enter = async (page, digits) => {
   for (const d of digits) await page.locator(`[data-k="${d}"]`).click();
 };
 
 test('legacy flow still works', async ({ page }) => {
-  await page.goto('/');
+  await seedLoggedIn(page);
+  await page.goto('/?store=memory');
   await page.locator('[data-start="201"]').click();
   await page.locator('#go').click();
 
