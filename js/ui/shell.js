@@ -33,13 +33,13 @@ export function flash(a, b) {
 }
 
 let cur = null;
-let netBound = false; // { sync, store, session, root, tab, dispose, refreshOk }
+let netBound = false; // { sync, store, session, root, tab, dispose }
 
 export function mountShell({ sync, store, session, root = $('#app'), onMatchEnd }) {
   if (cur && cur.unsub) cur.unsub();
   root.innerHTML = '<div id="status" class="status" role="status" hidden></div><main id="view" class="view"></main>'
     + `<nav id="tabs" class="tabs" aria-label="Bölümler">${Object.entries(TABS).map(([k, t]) => `<button data-tab="${k}">${t.label}</button>`).join('')}</nav>`;
-  cur = { sync, store, session, root, onMatchEnd, tab: null, dispose: null, refreshOk: true };
+  cur = { sync, store, session, root, onMatchEnd, tab: null, dispose: null };
   cur.unsub = sync.onChange(updateStatus);
   root.querySelector('#tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-tab]');
@@ -50,19 +50,23 @@ export function mountShell({ sync, store, session, root = $('#app'), onMatchEnd 
     window.addEventListener('online', () => updateStatus());
     window.addEventListener('offline', () => updateStatus());
   }
+  // Gonderilemeyen mac varsa durum cizgisine dokununca ayrinti gorulur, onaylayinca temizlenir.
+  root.querySelector('#status').addEventListener('click', () => {
+    if (!sync.failedCount()) return;
+    modal('Gönderilemeyen maçlar', `${sync.failedCount()} maç sunucu tarafından kabul edilmedi ve gönderilemedi. Bu maçlar ligde görünmez.`,
+      [{ label: 'Tamam', fn: () => sync.clearFailed() }]);
+  });
   updateStatus();
   go('play');
-  return { go, updateStatus, setRefreshOk };
+  return { go, updateStatus };
 }
-
-export function setRefreshOk(ok) { if (cur) { cur.refreshOk = !!ok; updateStatus(); } }
 
 export function updateStatus() {
   if (!cur) return;
   const el = cur.root.querySelector('#status');
   const texts = statusTexts({
-    online: navigator.onLine, pending: cur.sync.pending(),
-    refreshOk: cur.refreshOk, fetchedAt: cur.sync.data.fetchedAt,
+    online: navigator.onLine, pending: cur.sync.pending(), failed: cur.sync.failedCount(),
+    refreshOk: cur.sync.state.refreshOk, fetchedAt: cur.sync.data.fetchedAt,
   });
   el.textContent = texts.join(' · ');
   el.dataset.has = texts.length ? '1' : '';
@@ -88,6 +92,7 @@ export function go(tab, params) {
   old.replaceWith(view);
   cur.tab = tab;
   setChromeHidden(false);
+  if (tab === 'table' || tab === 'me') cur.sync.refreshIfStale();
   for (const b of cur.root.querySelectorAll('[data-tab]')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }

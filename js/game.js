@@ -63,3 +63,18 @@ export function toMatchRecord(S, { id, playedAt, createdBy, tournamentId = null,
     })),
   };
 }
+
+// Cevrimdisi misafir sunucudaki oyuncuyla birlesince calisan oyunun oyuncu kimligini yeniler (yerinde).
+export function remapGamePlayer(S, from, to) {
+  if (!S || !Array.isArray(S.teams)) return S;
+  for (const t of S.teams) for (const p of t.players || []) if (p.id === from) p.id = to;
+  if (Array.isArray(S.hist)) S.hist = S.hist.map(h => String(h).split(from).join(to));
+  return S;
+}
+
+// Kurulum secimleri (cfg.teams[].players: kimlik ya da null) icin ayni islem.
+export function remapSetupPlayer(cfg, from, to) {
+  if (!cfg || !Array.isArray(cfg.teams)) return cfg;
+  for (const t of cfg.teams) if (Array.isArray(t.players)) t.players = t.players.map(id => (id === from ? to : id));
+  return cfg;
+}

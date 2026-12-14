@@ -2,9 +2,11 @@
 import { $ } from './util.js';
 import { pickStore } from './config.js';
 import { createSync } from './sync.js';
-import { mountShell, setRefreshOk, go, flash } from './ui/shell.js';
+import { mountShell, go, flash } from './ui/shell.js';
 import { bracketState } from './bracket.js';
 import { renderAuth } from './ui/auth.js';
+import { remapGamePlayer, remapSetupPlayer } from './game.js';
+import { ls } from './util.js';
 
 let timer = null;
 let listening = false;
@@ -28,14 +30,20 @@ async function boot() {
     go('tournament', champ !== null ? { champion: { tid: t.id } } : {});
   };
   sync.onRejected(() => flash('!', 'Bu eşleşme başka telefonda bitmiş, maç lig maçı olarak kaydedildi'));
+  // Cevrimdisi misafir sunucudaki oyuncuyla birlesince calisan oyun ve kurulum secimleri yeni kimlige gecer.
+  // (Oyna ekrani aciksa kendi bellekteki kopyasini ayrica gunceller.)
+  sync.onRemap((from, to) => {
+    const g = ls.get('bust.game'); if (g) ls.set('bust.game', remapGamePlayer(g, from, to));
+    const c = ls.get('bust.setup'); if (c) ls.set('bust.setup', remapSetupPlayer(c, from, to));
+  });
   mountShell({ sync, store, session, root, onMatchEnd });
 
   const flush = () => sync.flush().catch(() => {});
-  const refresh = async () => setRefreshOk(await sync.refresh());
+  const refresh = () => sync.refresh();
   refresh().then(flush);
   // Dinleyiciler bir kez kaydolur; boot yeniden calisinca guncel flush/refresh'e baglanir.
   onOnline = () => { flush(); refresh(); };
-  onVisible = () => { if (document.visibilityState === 'visible') flush(); };
+  onVisible = () => { if (document.visibilityState === 'visible') { flush(); sync.refreshIfStale(); } };
   if (!listening) {
     listening = true;
     window.addEventListener('online', () => onOnline());

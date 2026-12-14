@@ -94,3 +94,17 @@ test('toMatchRecord carries tournament fields and bust flag', () => {
   assert.equal(rec.tournament_slot, 'r1m0');
   assert.deepEqual(rec.teams.map(t => t.tteam), [2, 5]);
 });
+
+test('remapGamePlayer rewrites ids in teams and undo history (I5)', async () => {
+  const { remapGamePlayer, remapSetupPlayer } = await import('../../js/game.js');
+  const S = two();
+  submit(S, 10);
+  remapGamePlayer(S, 'a1', 'zz');
+  assert.equal(S.teams[0].players[0].id, 'zz');
+  assert.ok(!S.hist.some(h => h.includes('a1')));
+  const prev = undo(S);
+  assert.equal(prev.teams[0].players[0].id, 'zz');
+  assert.equal(toMatchRecord(S, { id: 'x', playedAt: 't', createdBy: null }).teams[0].players[0], 'zz');
+  const cfg = remapSetupPlayer({ teams: [{ players: ['a1', null] }, { players: ['b1'] }] }, 'a1', 'zz');
+  assert.deepEqual(cfg.teams[0].players, ['zz', null]);
+});

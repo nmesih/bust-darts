@@ -1,13 +1,13 @@
 // Oyna sekmesi: oyuncu secici, takim kurucu, mac ve sonuc ekranlari.
 import {COL,TX,$,esc,ls,buzz,uuid,sameName,normalizeName,validPlayerName} from '../util.js';
-import {newGame,submit as engineSubmit,undo as engineUndo,toMatchRecord} from '../game.js';
+import {newGame,submit as engineSubmit,undo as engineUndo,toMatchRecord,remapGamePlayer,remapSetupPlayer} from '../game.js';
 import {buildTeams,ratingsFrom} from '../teams.js';
 import {avatarHtml,randomAvatar} from '../avatars.js';
 import {avatarPicker} from './auth.js';
 import {modal,flash} from './shell.js';
 const PRESETS=[201,301,501,701];
 const MAX_TEAMS=4,MAX_PLAYERS=4;
-const SETUP_KEY='bust.setup',GAME_KEY='bust.game',QUEUE_KEY='bust.queue';
+const SETUP_KEY='bust.setup',GAME_KEY='bust.game';
 
 const newTeam=()=>({name:'',players:[null,null]});
 const defaultCfg=()=>({start:301,teams:[newTeam(),newTeam()]});
@@ -331,8 +331,10 @@ export function renderPlay(app,ctx){
     S=prev;entry='';save();render();
   }
 
-  const saved=()=>!(ls.get(QUEUE_KEY)||[]).some(j=>j&&j.rec&&j.rec.id===S.recId);
-  const saveText=()=>saved()?'Kaydedildi ✓':'Gönderilmeyi bekliyor';
+  const saveText=()=>{
+    const st=sync.statusOf(S.recId);
+    return st==='sent'?'Kaydedildi ✓':st==='failed'?'Gönderilemedi, sunucu kabul etmedi':'Gönderilmeyi bekliyor';
+  };
 
   function renderEnd(){
     const w=S.teams[S.winner],last=S.log[S.log.length-1],wp=w.players[last.p];
@@ -397,7 +399,9 @@ export function renderPlay(app,ctx){
     const el=e.target,d=el.dataset;
     if(el.id==='custom'){
       const v=parseInt(el.value.replace(/\D/g,''),10);
-      if(v>=2&&v<=9999){cfg.start=v;saveCfg()}
+      const okv=v>=2&&v<=9999;
+      if(okv){cfg.start=v;saveCfg()}
+      el.setAttribute('aria-invalid',String(!okv&&el.value!==''));
       document.querySelectorAll('[data-start]').forEach(c=>c.classList.toggle('on',+c.dataset.start===cfg.start));
       el.classList.toggle('on',!PRESETS.includes(cfg.start));
       $('#go').textContent=`${cfg.start}'den başlat`;return;
@@ -405,6 +409,13 @@ export function renderPlay(app,ctx){
     if(d.tn!==undefined)cfg.teams[+d.tn].name=el.value;
     else return;
     saveCfg();
+  });
+
+  // Gecersiz sayi alanda kalmasin: odak cikinca gecerli degere don.
+  app.addEventListener('change',e=>{
+    if(e.target.id!=='custom')return;
+    e.target.value=PRESETS.includes(cfg.start)?'':String(cfg.start);
+    e.target.setAttribute('aria-invalid','false');
   });
 
   const onKey=e=>{
@@ -420,7 +431,15 @@ export function renderPlay(app,ctx){
   document.addEventListener('visibilitychange',onVis);
 
   // Sonuc ekraninda kayit durumu, kuyruk degisince guncellenir.
-  unsub=sync.onChange(()=>{const el=$('#sv');if(el&&S&&S.screen==='end')el.textContent=saveText()});
+  const offChange=sync.onChange(()=>{const el=$('#sv');if(el&&S&&S.screen==='end')el.textContent=saveText()});
+  // Cevrimdisi misafir sunucudaki oyuncuyla birlesince bellekteki oyun ve secimler yeni kimlige gecer.
+  const offRemap=sync.onRemap((from,to)=>{
+    if(S)remapGamePlayer(S,from,to);
+    remapSetupPlayer(cfg,from,to);
+    if(S&&S.screen!=='setup')save();
+    saveCfg();
+  });
+  unsub=()=>{offChange();offRemap()};
 
   // ---- Eski surumden yarim mac ----
   function mapLegacy(old){
