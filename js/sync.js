@@ -1,7 +1,7 @@
 // Sync: onbellek (bust.cache) + gonderim sirasi (bust.queue). DOM'a ve window olaylarina dokunmaz.
 //
 // Is turleri: {kind:'player', player}, {kind:'match', rec}, {kind:'tmatch', rec}, {kind:'delete', id}.
-// Sira sirayla islenir; 'offline' (ya da ag TypeError'u) akisi durdurur, is basta kalir.
+// Sira sirayla islenir; 'offline' / 'rate_limited' (ya da ag TypeError'u) akisi durdurur, is basta kalir.
 // Kalici hatalarda (invalid/conflict/forbidden/not_found) is atilir ve 'bust.failed'a yazilir; auth ve bilinmeyen
 // hatalarda is sirada kalir, akis durur (bilinmeyenlerde MAX_TRIES denemeden sonra atilir).
 
@@ -150,7 +150,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
     for (const fn of [...remapFns]) { try { fn(from, to); } catch (e) {} }
   };
 
-  const isStop = e => (e && e.name === 'StoreError' && e.code === 'offline')
+  const isStop = e => (e && e.name === 'StoreError' && (e.code === 'offline' || e.code === 'rate_limited'))
     || (e && e.name !== 'StoreError' && e instanceof TypeError);
 
   async function runJob(j, out) {

@@ -196,7 +196,7 @@ export function renderTournament(root, ctx) {
     try {
       await store.createTournament({ name: t.name, start_score: t.start_score, final_best_of: t.final_best_of, teams: t.teams, draw: t.draw });
     } catch (e) {
-      const msg = e && e.code === 'conflict' ? 'Zaten aktif bir turnuva var.' : e && e.code === 'offline' ? 'Turnuva kurmak için internet gerekiyor.' : 'Turnuva kurulamadı.';
+      const msg = e && e.code === 'conflict' ? 'Zaten aktif bir turnuva var.' : e && e.code === 'offline' ? 'Turnuva kurmak için internet gerekiyor.' : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Turnuva kurulamadı.';
       root.querySelector('#tn-err').textContent = msg;
       if (e && e.code === 'conflict') { await sync.refresh(); mode = 'main'; draft = newDraft(); paint(); }
       return;
@@ -228,7 +228,7 @@ export function renderTournament(root, ctx) {
     modal('Turnuva iptal edilsin mi? Oynanan maçlar ligde kalır.', '', [
       { label: 'İptal et', cls: 'red', fn: async () => {
         try { await store.cancelTournament(t.id); } catch (e) {
-          modal('İptal edilemedi', e && e.code === 'offline' ? 'İptal için internet gerekiyor.' : 'Turnuva iptal edilemedi.', [{ label: 'Tamam' }]);
+          modal('İptal edilemedi', e && e.code === 'offline' ? 'İptal için internet gerekiyor.' : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Turnuva iptal edilemedi.', [{ label: 'Tamam' }]);
           return;
         }
         await sync.refresh(); paint();

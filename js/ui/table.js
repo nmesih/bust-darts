@@ -158,7 +158,8 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
       await store.deleteMatch(id);
     } catch (e) {
       const msg = e && e.code === 'conflict' ? 'Bu maçın kazananı turnuvada sonraki turu oynadı, önce o maçı sil.'
-        : e && e.code === 'offline' ? 'Silmek için internet gerekiyor.' : 'Maç silinemedi.';
+        : e && e.code === 'offline' ? 'Silmek için internet gerekiyor.'
+        : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Maç silinemedi.';
       modal('Silinemedi', msg, [{ label: 'Tamam' }]);
       return;
     }

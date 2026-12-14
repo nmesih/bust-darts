@@ -6,6 +6,7 @@ const MSG = {
   invalid_invite: 'Davet kodu geçersiz',
   auth: 'Kullanıcı adı ya da şifre yanlış',
   offline: 'İnternet bağlantısı yok, sonra tekrar dene',
+  rate_limited: 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene',
   offline_login: 'İnternet bağlantısı yok, giriş için bağlantı gerekiyor',
 };
 

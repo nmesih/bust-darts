@@ -35,7 +35,19 @@ test('mapError: raise exception messages become StoreError codes', () => {
   assert.equal(mapError({ name: 'AuthApiError', code: 'invalid_credentials', message: 'Invalid login credentials' }, 400).code, 'auth');
   assert.equal(mapError({ name: 'AuthApiError', message: 'User already registered' }, 422).code, 'taken');
   assert.equal(mapError({ name: 'AuthWeakPasswordError', code: 'weak_password', message: 'x' }, 422).code, 'invalid');
-  assert.equal(mapError({ name: 'AuthApiError', code: 'over_request_rate_limit', message: 'x' }, 429).code, 'offline');
+  assert.equal(mapError({ name: 'AuthApiError', code: 'over_request_rate_limit', message: 'x' }, 429).code, 'rate_limited');
+});
+
+test('mapError: rate limiting is rate_limited, not offline (M3)', () => {
+  assert.equal(mapError({ message: 'x' }, 429).code, 'rate_limited');
+  assert.equal(mapError({ name: 'AuthApiError', message: 'x' }, 429).code, 'rate_limited');
+  assert.equal(mapError({ name: 'AuthApiError', code: 'over_request_rate_limit', message: 'x' }, 400).code, 'rate_limited');
+  assert.equal(mapError({ name: 'AuthApiError', code: 'over_email_send_rate_limit', message: 'x' }, 400).code, 'rate_limited');
+  assert.equal(mapError({ name: 'AuthApiError', message: 'Request rate limit reached' }, 0).code, 'rate_limited');
+  assert.equal(mapError({ message: 'email rate limit exceeded' }, 0).code, 'rate_limited');
+  assert.equal(mapError({ code: 'P0001', message: 'rate_limited' }, 400).code, 'rate_limited');
+  assert.equal(mapError({ message: 'x' }, 503).code, 'offline');
+  assert.equal(mapError(new TypeError('fetch failed'), 0).code, 'offline');
 });
 
 test('rpc errors surface as StoreError, network failure as offline', async () => {

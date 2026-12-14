@@ -5,8 +5,9 @@
 import { StoreError } from './store-memory.js';
 import { usernameToEmail, validUsername } from './util.js';
 
-const CODES = new Set(['auth', 'forbidden', 'invalid', 'invalid_invite', 'taken', 'conflict', 'not_found', 'offline']);
+const CODES = new Set(['auth', 'forbidden', 'invalid', 'invalid_invite', 'taken', 'conflict', 'not_found', 'offline', 'rate_limited']);
 const NET_RE = /fetch|network|timeout|timed out|abort|load failed|ECONN|ENOTFOUND|EAI_AGAIN|socket/i;
+const RATE_RE = /rate limit|too many requests/i;
 const SESSION_KEY = 'bust.sb.session';
 
 const fail = (code, msg) => { throw new StoreError(code, msg); };
@@ -18,6 +19,8 @@ export function mapError(error, status) {
   const code = error && error.code;
   if (code === 'P0001' && CODES.has(msg)) return new StoreError(msg);
   if (code === '42501' || code === 'PGRST301' || code === 'PGRST302') return new StoreError('auth', msg);
+  // Hiz siniri (429): baglanti var, sunucu bekletiyor; 'offline' sayilmaz.
+  if (status === 429 || code === 'over_request_rate_limit' || code === 'over_email_send_rate_limit' || code === 'rate_limited' || RATE_RE.test(msg)) return new StoreError('rate_limited', msg);
   const name = error && error.name;
   if (name === 'AuthRetryableFetchError' || name === 'FunctionsFetchError' || name === 'TypeError') return new StoreError('offline', msg);
   // Auth hatalari (supabase.auth)
@@ -25,11 +28,10 @@ export function mapError(error, status) {
     if (code === 'invalid_credentials' || code === 'user_not_found' || /invalid login credentials/i.test(msg)) return new StoreError('auth', msg);
     if (code === 'user_already_exists' || code === 'email_exists' || /already registered/i.test(msg)) return new StoreError('taken', msg);
     if (code === 'weak_password' || code === 'validation_failed' || code === 'email_address_invalid') return new StoreError('invalid', msg);
-    if (status === 429 || code === 'over_request_rate_limit' || code === 'over_email_send_rate_limit') return new StoreError('offline', msg);
     if (status === 0 || status >= 500) return new StoreError('offline', msg);
     return new StoreError('auth', msg);
   }
-  if (status === 0 || status >= 500 || status === 429 || (!code && NET_RE.test(msg))) return new StoreError('offline', msg);
+  if (status === 0 || status >= 500 || (!code && NET_RE.test(msg))) return new StoreError('offline', msg);
   if (status === 401) return new StoreError('auth', msg);
   return new StoreError('invalid', msg);
 }
@@ -78,7 +80,7 @@ export function createSupabaseStore({ url, anonKey, storage, autoRefresh = true,
         const s = await mySession();
         return withSession(s);
       } catch (e) {
-        if (e.code === 'offline') { const c = cacheGet(); if (c) return c; }
+        if (e.code === 'offline' || e.code === 'rate_limited') { const c = cacheGet(); if (c) return c; }
         if (e.code === 'auth') { cacheSet(null); return null; }
         throw e;
       }

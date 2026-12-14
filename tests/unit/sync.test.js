@@ -349,3 +349,26 @@ test('refresh that overlaps a flush does not leave stale data (I2 regression)', 
   assert.equal(sync.data.matches.filter(m => !m.deleted_at).length, 1);
   assert.equal((await raw.listMatches()).length, 1);
 });
+
+test('rate_limited keeps the match queued like offline (M3)', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  let limited = true;
+  const limiter = new Proxy(store, {
+    get(t, k) {
+      const v = t[k];
+      if (typeof v !== 'function') return v;
+      return async (...a) => { if (limited) throw new StoreError('rate_limited'); return v.apply(t, a); };
+    },
+  });
+  const s = createSync({ store: limiter, storage, now });
+  s.finishMatch(mkMatch(10, p1.id, p2.id));
+  for (let i = 0; i < 8; i++) assert.deepEqual(await s.flush(), { sent: 0, failed: [], rejected: [] });
+  assert.equal(s.pending(), 1);
+  assert.equal(s.statusOf(id(10)), 'queued');
+  limited = false;
+  const r = await s.flush();
+  assert.equal(r.sent, 1);
+  assert.equal(s.pending(), 0);
+});
