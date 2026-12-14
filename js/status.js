@@ -10,6 +10,7 @@ export function statusTexts({ online, pending, refreshOk, fetchedAt, now = Date.
   if (!online) out.push('Çevrimdışı');
   if (pending > 0) out.push(`${pending} maç gönderilmeyi bekliyor`);
   const t = fetchedAt ? Date.parse(fetchedAt) : NaN;
-  if (!refreshOk && (isNaN(t) || now - t > 10 * 60 * 1000)) out.push(`Son güncelleme: ${hhmm(fetchedAt)}, güncel değil`);
+  if (!refreshOk && isNaN(t)) out.push('Veriler henüz indirilmedi');
+  else if (!refreshOk && now - t > 10 * 60 * 1000) out.push(`Son güncelleme: ${hhmm(fetchedAt)}, güncel değil`);
   return out;
 }

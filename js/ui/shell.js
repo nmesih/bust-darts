@@ -31,7 +31,8 @@ export function flash(a, b) {
   f.classList.remove('show'); void f.offsetWidth; f.classList.add('show');
 }
 
-let cur = null; // { sync, store, session, root, tab, dispose, refreshOk }
+let cur = null;
+let netBound = false; // { sync, store, session, root, tab, dispose, refreshOk }
 
 export function mountShell({ sync, store, session, root = $('#app') }) {
   if (cur && cur.unsub) cur.unsub();
@@ -43,8 +44,11 @@ export function mountShell({ sync, store, session, root = $('#app') }) {
     const b = e.target.closest('[data-tab]');
     if (b) go(b.dataset.tab);
   });
-  window.addEventListener('online', updateStatus);
-  window.addEventListener('offline', updateStatus);
+  if (!netBound) {
+    netBound = true;
+    window.addEventListener('online', () => updateStatus());
+    window.addEventListener('offline', () => updateStatus());
+  }
   updateStatus();
   go('play');
   return { go, updateStatus, setRefreshOk };

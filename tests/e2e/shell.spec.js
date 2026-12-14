@@ -42,7 +42,7 @@ test('tab bar and status hide during a match', async ({ page }) => {
   await expect(page.locator('#status')).toBeHidden();
 });
 
-test('no session shows the auth stub; reset=1 clears bust keys and the url', async ({ page }) => {
+test('no session shows the auth screen; reset=1 clears bust keys and the url', async ({ page }) => {
   await page.goto('/?store=memory');
   await expect(page.locator('#app')).toContainText('Giriş');
   await page.evaluate(() => localStorage.setItem('bust.x', '1'));

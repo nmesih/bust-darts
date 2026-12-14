@@ -9,5 +9,5 @@ test('status texts', () => {
   assert.deepEqual(statusTexts({ ...base, pending: 2 }), ['2 maç gönderilmeyi bekliyor']);
   assert.equal(statusTexts({ ...base, refreshOk: false, fetchedAt: '2026-12-14T11:55:00Z' }).length, 0);
   assert.match(statusTexts({ ...base, refreshOk: false, fetchedAt: '2026-12-14T11:00:00Z' })[0], /^Son güncelleme: \d\d:\d\d, güncel değil$/);
-  assert.equal(statusTexts({ ...base, refreshOk: false })[0], 'Son güncelleme: --:--, güncel değil');
+  assert.equal(statusTexts({ ...base, refreshOk: false })[0], 'Veriler henüz indirilmedi');
 });

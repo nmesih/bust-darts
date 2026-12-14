@@ -6,6 +6,9 @@ import { mountShell, setRefreshOk } from './ui/shell.js';
 import { renderAuth } from './ui/auth.js';
 
 let timer = null;
+let listening = false;
+let onOnline = () => {};
+let onVisible = () => {};
 
 async function boot() {
   const store = await pickStore(location, localStorage);
@@ -21,8 +24,14 @@ async function boot() {
   const flush = () => sync.flush().catch(() => {});
   const refresh = async () => setRefreshOk(await sync.refresh());
   refresh().then(flush);
-  window.addEventListener('online', () => { flush(); refresh(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+  // Dinleyiciler bir kez kaydolur; boot yeniden calisinca guncel flush/refresh'e baglanir.
+  onOnline = () => { flush(); refresh(); };
+  onVisible = () => { if (document.visibilityState === 'visible') flush(); };
+  if (!listening) {
+    listening = true;
+    window.addEventListener('online', () => onOnline());
+    document.addEventListener('visibilitychange', () => onVisible());
+  }
   timer = setInterval(flush, 30000);
 }
 
