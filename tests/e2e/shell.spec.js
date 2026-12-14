@@ -16,7 +16,7 @@ test('tabs switch and status shows pending', async ({ page, context }) => {
 
   for (const name of ['Turnuva']) {
     await tabs.getByRole('button', { name, exact: true }).click();
-    await expect(page.locator('#view')).toContainText('Yakında');
+    await expect(page.locator('#view')).toContainText('Yeni turnuva');
     await expect(tabs.getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page');
   }
   await tabs.getByRole('button', { name: 'Oyna', exact: true }).click();

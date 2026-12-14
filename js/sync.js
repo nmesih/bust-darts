@@ -24,6 +24,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
   };
   let queue = Array.isArray(read(QUEUE_KEY, [])) ? read(QUEUE_KEY, []) : [];
   const listeners = new Set();
+  const rejectedFns = new Set();
 
   const persistQueue = () => write(QUEUE_KEY, queue);
   const emit = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) {} } };
@@ -156,6 +157,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
           changed();
         }
         if (out.sent || out.rejected.length) await refresh();
+        if (out.rejected.length) for (const fn of [...rejectedFns]) { try { fn(out.rejected.slice()); } catch (e) {} }
       } finally {
         inflight = null;
       }
@@ -167,5 +169,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
   return {
     data, refresh, addPlayer, finishMatch, retractMatch, flush, pending,
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    // Sunucunun kabul etmedigi turnuva maclari icin (maç ligde kalir): fn(matchIds[]).
+    onRejected(fn) { rejectedFns.add(fn); return () => rejectedFns.delete(fn); },
   };
 }

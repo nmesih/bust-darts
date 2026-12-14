@@ -2,7 +2,8 @@
 import { $ } from './util.js';
 import { pickStore } from './config.js';
 import { createSync } from './sync.js';
-import { mountShell, setRefreshOk } from './ui/shell.js';
+import { mountShell, setRefreshOk, go, flash } from './ui/shell.js';
+import { bracketState } from './bracket.js';
 import { renderAuth } from './ui/auth.js';
 
 let timer = null;
@@ -19,7 +20,15 @@ async function boot() {
 
   const sync = createSync({ store, storage: localStorage });
   if (new URLSearchParams(location.search).get('store') === 'memory') window.__bust = { store, sync };
-  mountShell({ sync, store, session, root });
+  // Turnuva maci bitince turnuva sekmesine don; final karar verildiyse sampiyon ekrani.
+  const onMatchEnd = rec => {
+    if (!rec.tournament_id) return;
+    const t = sync.data.tournaments.find(x => x.id === rec.tournament_id);
+    const champ = t ? bracketState(t, sync.data.matches).champion : null;
+    go('tournament', champ !== null ? { champion: { tid: t.id } } : {});
+  };
+  sync.onRejected(() => flash('!', 'Bu eşleşme başka telefonda bitmiş, maç lig maçı olarak kaydedildi'));
+  mountShell({ sync, store, session, root, onMatchEnd });
 
   const flush = () => sync.flush().catch(() => {});
   const refresh = async () => setRefreshOk(await sync.refresh());

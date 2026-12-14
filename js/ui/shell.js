@@ -3,15 +3,14 @@ import { $, esc } from '../util.js';
 import { renderPlay } from './play.js';
 import { renderTable } from './table.js';
 import { renderMe } from './me.js';
+import { renderTournament } from './tournament.js';
 import { statusTexts } from '../status.js';
-
-const placeholder = root => { root.innerHTML = '<p style="padding:24px;color:var(--mu)">Yakında</p>'; };
 
 // Sonraki gorevler ilgili satiri kendi render fonksiyonuyla degistirir.
 const TABS = {
   play: { label: 'Oyna', render: renderPlay },
   table: { label: 'Tablo', render: renderTable },
-  tournament: { label: 'Turnuva', render: placeholder },
+  tournament: { label: 'Turnuva', render: renderTournament },
   me: { label: 'Ben', render: renderMe },
 };
 
@@ -36,11 +35,11 @@ export function flash(a, b) {
 let cur = null;
 let netBound = false; // { sync, store, session, root, tab, dispose, refreshOk }
 
-export function mountShell({ sync, store, session, root = $('#app') }) {
+export function mountShell({ sync, store, session, root = $('#app'), onMatchEnd }) {
   if (cur && cur.unsub) cur.unsub();
   root.innerHTML = '<div id="status" class="status" role="status" hidden></div><main id="view" class="view"></main>'
     + `<nav id="tabs" class="tabs" aria-label="Bölümler">${Object.entries(TABS).map(([k, t]) => `<button data-tab="${k}">${t.label}</button>`).join('')}</nav>`;
-  cur = { sync, store, session, root, tab: null, dispose: null, refreshOk: true };
+  cur = { sync, store, session, root, onMatchEnd, tab: null, dispose: null, refreshOk: true };
   cur.unsub = sync.onChange(updateStatus);
   root.querySelector('#tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-tab]');
@@ -92,7 +91,7 @@ export function go(tab, params) {
   for (const b of cur.root.querySelectorAll('[data-tab]')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
-  const ctx = { sync: cur.sync, store: cur.store, session: cur.session, params: params || {}, go, modal, flash, setChromeHidden };
+  const ctx = { sync: cur.sync, store: cur.store, session: cur.session, params: params || {}, go, modal, flash, setChromeHidden, onMatchEnd: cur.onMatchEnd };
   const d = TABS[tab].render(view, ctx);
   cur.dispose = typeof d === 'function' ? d : null;
 }

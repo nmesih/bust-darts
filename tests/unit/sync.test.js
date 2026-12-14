@@ -161,8 +161,11 @@ test('rejected tournament result reported', async () => {
   assert.equal(sync.pending(), 1);
   const wrapped = { ...store, reportTournamentMatch: async () => ({ accepted: false }) };
   const s2 = createSync({ store: new Proxy(store, { get: (t, k) => (k === 'reportTournamentMatch' ? wrapped.reportTournamentMatch : t[k]) }), storage, now });
+  const seen = [];
+  s2.onRejected(ids => seen.push(ids));
   const r = await s2.flush();
   assert.deepEqual(r.rejected, [rec.id]);
+  assert.deepEqual(seen, [[rec.id]]);
   assert.equal(s2.pending(), 0);
 });
 
