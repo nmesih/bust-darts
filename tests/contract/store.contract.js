@@ -1,0 +1,374 @@
+// Store sozlesmesi: MemoryStore ve SupabaseStore ayni testlerden gecer.
+//
+// runStoreContract(test, h), h = {
+//   newBackend(): backend,            // taze (ya da paylasilan) veri deposu
+//   client(backend): Store,           // ayni backend'deki istemciler veriyi paylasir, oturumlari ayridir
+//   clientAt?(backend, now): Store,   // saat enjekte edilebilen istemci (yalniz zaman testi icin)
+//   inviteCode: string, prefix: string,
+//   skipTime: bool,                   // true ise zaman testi atlanir
+//   adminLogin: (async (client) => void) | null,  // verilen istemciyi yonetici yapar; null ise admin testleri atlanir
+// }
+// Her test yalniz kendi olusturdugu kayitlari sorgular; backend bos varsayilmaz.
+// Olusturulan tum kullanici ve oyuncu adlari h.prefix ile baslar.
+import assert from 'node:assert/strict';
+
+const rnd = () => crypto.randomUUID().replace(/-/g, '').slice(0, 6);
+const PW = 'sifre123';
+
+export default function runStoreContract(test, h) {
+  const uname = tag => h.prefix + tag + rnd();
+  const pname = tag => h.prefix + tag + rnd();
+  const avatar = { emoji: '🎯', color: '#e2392d' };
+  const code = async (p) => { try { await p; } catch (e) { return e.code ?? 'other:' + e.message; } return null; };
+
+  // Admin istemci (varsa) her zaman ilk kaydolur; ardindan normal kullanicilar.
+  async function setup() {
+    const b = h.newBackend();
+    let admin = null;
+    if (h.adminLogin) { admin = h.client(b); await h.adminLogin(admin); }
+    const user = async tag => {
+      const c = h.client(b);
+      const name = uname(tag);
+      const s = await c.signUp(name, PW, h.inviteCode);
+      return { c, name, s };
+    };
+    return { b, admin, user };
+  }
+  const mkPlayer = (c, tag) => c.createPlayer({ id: crypto.randomUUID(), name: pname(tag), ...avatar });
+
+  const T0 = Date.UTC(2026, 11, 14, 10, 0, 0);
+  let seq = 0;
+  function rec(over = {}) {
+    const i = seq++;
+    return {
+      id: crypto.randomUUID(), played_at: new Date(T0 + i * 60000).toISOString(), start_score: 301,
+      teams: [{ name: 'A', players: [] }, { name: 'B', players: [] }], winner_team: 0,
+      created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null, turns: [], ...over,
+    };
+  }
+  // 4 takimli turnuva: r1m0 = 0v1, r1m1 = 2v3, final r2m0.
+  async function mkTournament(c, { bo = 1 } = {}) {
+    const teams = [];
+    for (let i = 0; i < 4; i++) {
+      const p = await mkPlayer(c, 't' + i);
+      teams.push({ name: h.prefix + 'K' + i, players: [p.id] });
+    }
+    const tour = await c.createTournament({
+      name: h.prefix + 'turnuva', start_score: 301, final_best_of: bo, teams,
+      draw: { size: 4, pairs: [[0, 1], [2, 3]] },
+    });
+    return { tour, teams };
+  }
+  const tmatch = (tour, teams, slot, a, b, winner) => rec({
+    tournament_id: tour.id, tournament_slot: slot,
+    teams: [{ name: teams[a].name, players: teams[a].players, tteam: a }, { name: teams[b].name, players: teams[b].players, tteam: b }],
+    winner_team: winner,
+  });
+  const findT = async (c, id) => (await c.listTournaments()).find(t => t.id === id);
+  const findM = async (c, id) => (await c.listMatches()).find(m => m.id === id);
+  // Canli backend'de baska aktif turnuva varsa conflict beklenmez; o testler atlanir.
+  const otherActive = async c => (await c.listTournaments()).some(t => t.status === 'active');
+
+  test('signUp rejects wrong invite', async () => {
+    const { b } = await setup();
+    assert.equal(await code(h.client(b).signUp(uname('x'), PW, h.inviteCode + 'zz')), 'invalid_invite');
+  });
+
+  test('signUp rejects taken username, also with different case', async () => {
+    const { user, b } = await setup();
+    const { name } = await user('a');
+    const c2 = h.client(b);
+    assert.equal(await code(c2.signUp(name, PW, h.inviteCode)), 'taken');
+    assert.equal(await code(c2.signUp(name.toUpperCase(), PW, h.inviteCode)), 'taken');
+  });
+
+  test('signIn wrong password', async () => {
+    const { user, b } = await setup();
+    const { name } = await user('a');
+    assert.equal(await code(h.client(b).signIn(name, PW + 'x')), 'auth');
+    assert.equal(await code(h.client(b).signIn(uname('nouser'), PW)), 'auth');
+  });
+
+  test('session persists after signIn', async () => {
+    const { user, b } = await setup();
+    const { name, s } = await user('a');
+    const c2 = h.client(b);
+    assert.equal(await c2.session(), null);
+    const s2 = await c2.signIn(name, PW);
+    assert.equal(s2.userId, s.userId);
+    assert.equal(s2.username, name);
+    assert.equal((await c2.session()).userId, s.userId);
+    await c2.signOut();
+    assert.equal(await c2.session(), null);
+  });
+
+  test('writes and reads require a session', async () => {
+    const { b } = await setup();
+    const c = h.client(b);
+    assert.equal(await code(c.listPlayers()), 'auth');
+    assert.equal(await code(c.listMatches()), 'auth');
+    assert.equal(await code(c.createPlayer({ id: crypto.randomUUID(), name: pname('g'), ...avatar })), 'auth');
+    assert.equal(await code(c.saveMatch(rec())), 'auth');
+    assert.equal(await code(c.listTournaments()), 'auth');
+  });
+
+  test('duplicate names differ only by case', async () => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    const base = h.prefix + 'Abc' + rnd();
+    await c.createPlayer({ id: crypto.randomUUID(), name: base, ...avatar });
+    assert.equal(await code(c.createPlayer({ id: crypto.randomUUID(), name: base.toLowerCase(), ...avatar })), 'taken');
+    assert.equal(await code(c.createPlayer({ id: crypto.randomUUID(), name: '  ' + base.toUpperCase() + ' ', ...avatar })), 'taken');
+    const tr = h.prefix + 'Işık' + rnd();
+    await c.createPlayer({ id: crypto.randomUUID(), name: tr, ...avatar });
+    assert.equal(await code(c.createPlayer({ id: crypto.randomUUID(), name: tr.toLocaleUpperCase('tr'), ...avatar })), 'taken');
+  });
+
+  test('claimPlayer links guest', async () => {
+    const { user } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const g = await mkPlayer(a.c, 'g');
+    const claimed = await a.c.claimPlayer(g.id);
+    assert.equal(claimed.user_id, a.s.userId);
+    assert.equal((await a.c.session()).playerId, g.id);
+    assert.equal(await code(b2.c.claimPlayer(g.id)), 'conflict');
+    const g2 = await mkPlayer(b2.c, 'g2');
+    assert.equal(await code(a.c.claimPlayer(g2.id)), 'conflict');
+  });
+
+  test('createOwnPlayer conflicts and taken', async () => {
+    const { user } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const nm = pname('own');
+    const p = await a.c.createOwnPlayer({ name: nm, ...avatar });
+    assert.equal(p.user_id, a.s.userId);
+    assert.equal((await a.c.session()).playerId, p.id);
+    assert.equal(await code(a.c.createOwnPlayer({ name: pname('own2'), ...avatar })), 'conflict');
+    assert.equal(await code(b2.c.createOwnPlayer({ name: nm.toUpperCase(), ...avatar })), 'taken');
+  });
+
+  test('owned player avatar only by owner or admin; guest avatar by anyone', async () => {
+    const { user, admin } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const own = await a.c.createOwnPlayer({ name: pname('own'), ...avatar });
+    assert.equal(await code(b2.c.updatePlayer(own.id, { emoji: '🔥' })), 'forbidden');
+    assert.equal((await a.c.updatePlayer(own.id, { emoji: '🔥' })).emoji, '🔥');
+    if (admin) assert.equal((await admin.updatePlayer(own.id, { color: '#1fa35b' })).color, '#1fa35b');
+    const g = await mkPlayer(a.c, 'g');
+    assert.equal((await b2.c.updatePlayer(g.id, { emoji: '🍀' })).emoji, '🍀');
+  });
+
+  test('saveMatch idempotent; delete then save restores', async () => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    const m = rec();
+    await c.saveMatch(m);
+    await c.saveMatch(m);
+    assert.equal((await c.listMatches()).filter(x => x.id === m.id).length, 1);
+    await c.deleteMatch(m.id);
+    assert.ok((await findM(c, m.id)).deleted_at);
+    await c.saveMatch(m);
+    const back = await findM(c, m.id);
+    assert.equal(back.deleted_at, null);
+    assert.equal((await c.listMatches()).filter(x => x.id === m.id).length, 1);
+  });
+
+  test('createTournament conflict when active exists', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(c);
+    try {
+      assert.equal(tour.status, 'active');
+      assert.equal(tour.champion_team, null);
+      assert.ok(tour.id && tour.created_at);
+      assert.equal(await code(c.createTournament({ name: h.prefix + 'ikinci', start_score: 301, final_best_of: 1, teams, draw: { size: 4, pairs: [[0, 1], [2, 3]] } })), 'conflict');
+    } finally { await c.cancelTournament(tour.id); }
+    assert.equal((await findT(c, tour.id)).status, 'cancelled');
+  });
+
+  test('reportTournamentMatch accepts first, rejects decided or unplayable slot', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(c);
+    try {
+      const m1 = tmatch(tour, teams, 'r1m0', 0, 1, 0);
+      assert.deepEqual(await c.reportTournamentMatch(m1), { accepted: true });
+      const m2 = tmatch(tour, teams, 'r1m0', 0, 1, 1);
+      assert.deepEqual(await c.reportTournamentMatch(m2), { accepted: false });
+      const saved = await findM(c, m2.id);
+      assert.ok(saved);
+      assert.equal(saved.tournament_id, null);
+      assert.equal(saved.tournament_slot, null);
+      const early = tmatch(tour, teams, 'r2m0', 0, 2, 0);
+      assert.deepEqual(await c.reportTournamentMatch(early), { accepted: false });
+      assert.equal((await findM(c, early.id)).tournament_slot, null);
+      // yeniden gonderim ayni sonucu verir
+      assert.deepEqual(await c.reportTournamentMatch(m1), { accepted: true });
+      assert.equal((await findM(c, m1.id)).tournament_slot, 'r1m0');
+    } finally { await c.cancelTournament(tour.id); }
+  });
+
+  test('final decides champion and status done; deleting the final reopens', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(c);
+    try {
+      assert.equal((await c.reportTournamentMatch(tmatch(tour, teams, 'r1m0', 0, 1, 0))).accepted, true);
+      assert.equal((await c.reportTournamentMatch(tmatch(tour, teams, 'r1m1', 2, 3, 1))).accepted, true);
+      assert.equal((await findT(c, tour.id)).status, 'active');
+      const fin = tmatch(tour, teams, 'r2m0', 0, 3, 1);
+      assert.equal((await c.reportTournamentMatch(fin)).accepted, true);
+      const done = await findT(c, tour.id);
+      assert.equal(done.status, 'done');
+      assert.equal(done.champion_team, 3);
+      await c.deleteMatch(fin.id);
+      const again = await findT(c, tour.id);
+      assert.equal(again.status, 'active');
+      assert.equal(again.champion_team, null);
+    } finally {
+      await c.cancelTournament(tour.id).catch(() => {});
+    }
+  });
+
+  test('deleteMatch conflict when winner played later', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(c);
+    try {
+      const a = tmatch(tour, teams, 'r1m0', 0, 1, 0);
+      const b = tmatch(tour, teams, 'r1m1', 2, 3, 1);
+      await c.reportTournamentMatch(a);
+      await c.reportTournamentMatch(b);
+      const fin = tmatch(tour, teams, 'r2m0', 0, 3, 0);
+      await c.reportTournamentMatch(fin);
+      assert.equal(await code(c.deleteMatch(a.id)), 'conflict');
+      assert.equal((await findM(c, a.id)).deleted_at, null);
+      await c.deleteMatch(fin.id);
+      await c.deleteMatch(a.id);
+      assert.ok((await findM(c, a.id)).deleted_at);
+    } finally { await c.cancelTournament(tour.id).catch(() => {}); }
+  });
+
+  test('claims expire after 30 minutes; claimSlot overwrites', async (t) => {
+    if (h.skipTime || !h.clientAt) return t.skip('time control not available');
+    const { b } = await setup();
+    let clock = new Date(T0);
+    const c = h.clientAt(b, () => clock);
+    const name = uname('c');
+    await c.signUp(name, PW, h.inviteCode);
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour } = await mkTournament(c);
+    try {
+      await c.claimSlot(tour.id, 'r1m0');
+      let claims = await c.listClaims(tour.id);
+      assert.equal(claims.length, 1);
+      assert.equal(claims[0].slot, 'r1m0');
+      assert.equal(claims[0].username, name);
+      const other = h.clientAt(b, () => clock);
+      const otherSession = await other.signUp(uname('d'), PW, h.inviteCode);
+      await other.claimSlot(tour.id, 'r1m0');
+      claims = await c.listClaims(tour.id);
+      assert.equal(claims.length, 1);
+      assert.equal(claims[0].user_id, otherSession.userId);
+      clock = new Date(T0 + 29 * 60000);
+      assert.equal((await c.listClaims(tour.id)).length, 1);
+      clock = new Date(T0 + 31 * 60000);
+      assert.equal((await c.listClaims(tour.id)).length, 0);
+    } finally { await c.cancelTournament(tour.id).catch(() => {}); }
+  });
+
+  test('admin only operations are forbidden for others', async () => {
+    const { user } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const p1 = await mkPlayer(a.c, 'p1'), p2 = await mkPlayer(a.c, 'p2');
+    assert.equal(await code(a.c.resetPassword(b2.name, 'yenisifre1')), 'forbidden');
+    assert.equal(await code(a.c.setInviteCode(h.prefix + 'KOD')), 'forbidden');
+    assert.equal(await code(a.c.mergePlayers(p1.id, p2.id)), 'forbidden');
+    assert.equal(await code(a.c.deletePlayer(p1.id)), 'forbidden');
+  });
+
+  test('admin can reset password, merge, delete', async (t) => {
+    if (!h.adminLogin) return t.skip('no admin login');
+    const { user, admin, b } = await setup();
+    const a = await user('a');
+    await admin.resetPassword(a.name, 'yenisifre1');
+    assert.equal(await code(h.client(b).signIn(a.name, PW)), 'auth');
+    assert.equal((await h.client(b).signIn(a.name, 'yenisifre1')).userId, a.s.userId);
+    const p = await mkPlayer(admin, 'del');
+    await admin.deletePlayer(p.id);
+    assert.ok(!(await admin.listPlayers()).some(x => x.id === p.id));
+  });
+
+  test('mergePlayers rewrites match player ids', async (t) => {
+    if (!h.adminLogin) return t.skip('no admin login');
+    const { user, admin } = await setup();
+    const a = await user('a');
+    const keep = await mkPlayer(a.c, 'keep'), drop = await mkPlayer(a.c, 'drop'), other = await mkPlayer(a.c, 'oth');
+    const m = rec({
+      teams: [{ name: 'A', players: [drop.id] }, { name: 'B', players: [other.id] }],
+      turns: [
+        { seq: 0, team: 0, player_id: drop.id, round: 1, score: 60, bust: false, finish: false },
+        { seq: 1, team: 1, player_id: other.id, round: 1, score: 45, bust: false, finish: false },
+      ],
+    });
+    await a.c.saveMatch(m);
+    await admin.mergePlayers(keep.id, drop.id);
+    const got = await findM(a.c, m.id);
+    assert.deepEqual(got.teams[0].players, [keep.id]);
+    assert.equal(got.turns[0].player_id, keep.id);
+    assert.equal(got.turns[1].player_id, other.id);
+    const ids = (await a.c.listPlayers()).map(p => p.id);
+    assert.ok(ids.includes(keep.id));
+    assert.ok(!ids.includes(drop.id));
+  });
+
+  test('mergePlayers: only drop linked, keep inherits; both linked conflict', async (t) => {
+    if (!h.adminLogin) return t.skip('no admin login');
+    const { user, admin } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const keep = await mkPlayer(a.c, 'keep');
+    const mine = await a.c.createOwnPlayer({ name: pname('mine'), ...avatar });
+    await admin.mergePlayers(keep.id, mine.id);
+    assert.equal((await admin.listPlayers()).find(p => p.id === keep.id).user_id, a.s.userId);
+    assert.equal((await a.c.session()).playerId, keep.id);
+    const other = await b2.c.createOwnPlayer({ name: pname('oth'), ...avatar });
+    assert.equal(await code(admin.mergePlayers(keep.id, other.id)), 'conflict');
+  });
+
+  test('deletePlayer conflict when has matches', async (t) => {
+    if (!h.adminLogin) return t.skip('no admin login');
+    const { user, admin } = await setup();
+    const a = await user('a');
+    const p = await mkPlayer(a.c, 'p');
+    await a.c.saveMatch(rec({ teams: [{ name: 'A', players: [p.id] }, { name: 'B', players: [] }] }));
+    assert.equal(await code(admin.deletePlayer(p.id)), 'conflict');
+  });
+
+  test('setInviteCode changes the code for new signups', async (t) => {
+    if (!h.adminLogin || h.skipTime) return t.skip('would change the shared invite code');
+    const { admin, b } = await setup();
+    const fresh = h.prefix + 'KOD' + rnd();
+    await admin.setInviteCode(fresh);
+    try {
+      assert.equal(await code(h.client(b).signUp(uname('n'), PW, h.inviteCode)), 'invalid_invite');
+      await h.client(b).signUp(uname('n'), PW, fresh);
+    } finally { await admin.setInviteCode(h.inviteCode); }
+  });
+
+  test('exportAll has all collections', async () => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    const p = await mkPlayer(c, 'p');
+    const m = rec();
+    await c.saveMatch(m);
+    const all = await c.exportAll();
+    assert.ok(all.exported_at);
+    assert.ok(all.players.some(x => x.id === p.id));
+    assert.ok(all.matches.some(x => x.id === m.id));
+    assert.ok(Array.isArray(all.tournaments));
+  });
+}
