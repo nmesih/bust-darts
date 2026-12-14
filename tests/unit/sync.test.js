@@ -334,3 +334,18 @@ test('refreshIfStale throttles and refresh failure flips state.refreshOk (I2)', 
   await sync.refresh();
   assert.equal(sync.state.refreshOk, true);
 });
+
+test('refresh that overlaps a flush does not leave stale data (I2 regression)', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  // listMatches okur, sonra gecikir: gonderimden once okunan eski liste gec gelir.
+  const slowList = new Proxy(store, { get: (t, k) => (k === 'listMatches' ? async () => { const r = await t.listMatches(); await new Promise(res => setTimeout(res, 40)); return r; } : t[k]) });
+  const sync = createSync({ store: slowList, storage, now });
+  const early = sync.refresh();
+  sync.finishMatch(mkMatch(10, p1.id, p2.id));
+  await sync.flush();
+  await early;
+  assert.equal(sync.data.matches.filter(m => !m.deleted_at).length, 1);
+  assert.equal((await raw.listMatches()).length, 1);
+});

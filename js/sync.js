@@ -68,10 +68,15 @@ export function createSync({ store, storage, now = () => new Date() }) {
     claims: data.claims, fetchedAt: data.fetchedAt,
   });
 
-  let refreshing = null;
+  // Ayni anda tek yenileme; calisirken gelen istek, eski okumaya guvenmeden bir tur daha calistirir.
+  let refreshing = null, rerun = false;
   function refresh() {
-    if (refreshing) return refreshing;
-    refreshing = doRefresh().finally(() => { refreshing = null; });
+    if (refreshing) { rerun = true; return refreshing; }
+    refreshing = (async () => {
+      let ok;
+      do { rerun = false; ok = await doRefresh(); } while (rerun);
+      return ok;
+    })().finally(() => { refreshing = null; });
     return refreshing;
   }
   // Son denemeden beri minMs gecmediyse hicbir sey yapmaz.
