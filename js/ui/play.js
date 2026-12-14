@@ -26,6 +26,31 @@ export function startMatch(ctx,{start,teams,tournament,starter=0}){
   ctx.go('play');
 }
 
+const pickRow=(p,disabled)=>`<button type="button" class="pk" data-pick="${esc(p.id)}" ${disabled?'disabled':''}>${avatarHtml(p,'sm')}<span class="nm">${esc(p.name)}</span></button>`;
+
+// Bagimsiz oyuncu secici (Ben ekrani yonetici araclari): arama + liste, ayni #sheet gorunumu.
+export function pickPlayerSheet({players,exclude=[],title='Oyuncu seç',onPick}){
+  const el=document.createElement('div');
+  el.id='sheet';el.className='modal sheet';
+  el.innerHTML=`<div class="box" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><input class="t" id="ps" placeholder="Ara" aria-label="Oyuncu ara" autocomplete="off"><div class="plist" id="plist"></div><div class="mb"><button type="button" data-close>Vazgeç</button></div></div>`;
+  const close=()=>el.remove();
+  const list=el.querySelector('#plist'),inp=el.querySelector('#ps');
+  const draw=()=>{
+    const q=normalizeName(inp.value||'');
+    const ps=players.filter(p=>!q||normalizeName(p.name).includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'tr'));
+    list.innerHTML=ps.map(p=>pickRow(p,exclude.includes(p.id))).join('')||'<p>Kimse bulunamadı.</p>';
+  };
+  draw();
+  el.addEventListener('input',draw);
+  el.addEventListener('click',e=>{
+    if(e.target===el||e.target.closest('[data-close]')){close();return}
+    const b=e.target.closest('[data-pick]');
+    if(b&&!b.disabled){close();onPick(b.dataset.pick)}
+  });
+  document.body.append(el);
+  inp.focus();
+}
+
 export function renderPlay(app,ctx){
   const sync=ctx.sync;
   const livePlayers=()=>sync.data.players.filter(p=>!p.deleted_at);
@@ -123,7 +148,7 @@ export function renderPlay(app,ctx){
       const sg=sugg.filter(match);
       const ps=livePlayers().filter(p=>match(p.name)).sort((a,b)=>a.name.localeCompare(b.name,'tr'));
       $('#plist').innerHTML=(sg.length?`<div class="sec">Öneriler</div>${sg.map(n=>`<button type="button" class="pk" data-sug="${esc(n)}"><span class="nm">${esc(n)}</span></button>`).join('')}<div class="sec">Oyuncular</div>`:'')
-        +ps.map(p=>`<button type="button" class="pk" data-pick="${esc(p.id)}" ${used.has(p.id)?'disabled':''}>${avatarHtml(p,'sm')}<span class="nm">${esc(p.name)}</span></button>`).join('')
+        +ps.map(p=>pickRow(p,used.has(p.id))).join('')
         +(!ps.length&&!sg.length?'<p>Kimse bulunamadı.</p>':'');
     };
     draw();

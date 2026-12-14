@@ -2,6 +2,7 @@
 import { $, esc } from '../util.js';
 import { renderPlay } from './play.js';
 import { renderTable } from './table.js';
+import { renderMe } from './me.js';
 import { statusTexts } from '../status.js';
 
 const placeholder = root => { root.innerHTML = '<p style="padding:24px;color:var(--mu)">Yakında</p>'; };
@@ -11,7 +12,7 @@ const TABS = {
   play: { label: 'Oyna', render: renderPlay },
   table: { label: 'Tablo', render: renderTable },
   tournament: { label: 'Turnuva', render: placeholder },
-  me: { label: 'Ben', render: placeholder },
+  me: { label: 'Ben', render: renderMe },
 };
 
 let mFns = [];

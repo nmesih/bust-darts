@@ -66,57 +66,16 @@ function a2hsTip() {
   return el;
 }
 
-export function renderAuth(root, { store, onDone }) {
-  const fresh = captureInvite();
-  const invite = (() => { try { return localStorage.getItem('bust.invite') || ''; } catch (e) { return ''; } })();
-  const frame = (inner) => {
+const setErr = (box, msg) => { box.querySelector('.au-err').textContent = msg; };
+const busy = (btn, on) => { btn.disabled = on; };
+
+// Kayit sonrasi oyuncu adimi: listeden sahiplen ya da yeni olustur, sonra avatar. Ben ekrani da kullanir.
+export function claimStep(root, { store, onDone }, username) {
+  const frame = inner => {
     root.innerHTML = `<div class="auth scroll"><h1>Bust</h1>${inner}</div>`;
     return root.querySelector('.auth');
   };
-  const tip = a2hsTip();
-  const withTip = box => { if (tip) box.append(tip); };
-  const setErr = (box, msg) => { box.querySelector('.au-err').textContent = msg; };
-  const busy = (btn, on) => { btn.disabled = on; };
-
-  function form(mode) {
-    const up = mode === 'up';
-    const box = frame(
-      `<div class="seg" role="group"><button type="button" data-mode="in" aria-pressed="${!up}">Giriş</button><button type="button" data-mode="up" aria-pressed="${up}">Kayıt</button></div>`
-      + '<label class="lbl" for="au-user">Kullanıcı adı</label><input class="t" id="au-user" autocomplete="username" autocapitalize="none" spellcheck="false">'
-      + '<label class="lbl" for="au-pass">Şifre</label>'
-      + `<input class="t" id="au-pass" type="password" autocomplete="${up ? 'new-password' : 'current-password'}"${up ? ' placeholder="En az 6 karakter"' : ''}>`
-      + (up && !invite ? '<label class="lbl" for="au-code">Davet kodu</label><input class="t" id="au-code" autocapitalize="characters" spellcheck="false">' : '')
-      + '<p class="au-err" id="au-err" role="alert"></p>'
-      + `<button class="go" id="au-submit" type="button">${up ? 'Kayıt ol' : 'Giriş yap'}</button>`);
-    withTip(box);
-    for (const b of box.querySelectorAll('[data-mode]')) b.addEventListener('click', () => form(b.dataset.mode));
-    const submit = box.querySelector('#au-submit');
-    const run = async () => {
-      const username = box.querySelector('#au-user').value.trim();
-      const password = box.querySelector('#au-pass').value;
-      const err = box.querySelector('#au-err');
-      err.textContent = '';
-      if (!validUsername(username)) { err.textContent = 'Kullanıcı adı 3-20 karakter: harf, rakam, _ ve . olabilir'; return; }
-      busy(submit, true);
-      try {
-        if (up) {
-          const code = invite || box.querySelector('#au-code').value.trim();
-          await store.signUp(username, password, code);
-          await claimStep(username);
-        } else {
-          await store.signIn(username, password);
-          onDone();
-        }
-      } catch (e) {
-        err.textContent = errorText(e, 'user');
-        busy(submit, false);
-      }
-    };
-    submit.addEventListener('click', run);
-    box.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
-  }
-
-  async function claimStep(username) {
+  async function start() {
     let guests = [];
     try { guests = (await store.listPlayers()).filter(p => !p.user_id).sort((a, b) => a.name.localeCompare(b.name, 'tr')); } catch (e) {}
     if (!guests.length) { await createOwn(username); return; }
@@ -176,6 +135,57 @@ export function renderAuth(root, { store, onDone }) {
       } catch (e) { /* avatar sonradan Ben'den degistirilebilir */ }
       onDone();
     });
+  }
+
+  return start();
+}
+
+export function renderAuth(root, { store, onDone }) {
+  const fresh = captureInvite();
+  const invite = (() => { try { return localStorage.getItem('bust.invite') || ''; } catch (e) { return ''; } })();
+  const frame = (inner) => {
+    root.innerHTML = `<div class="auth scroll"><h1>Bust</h1>${inner}</div>`;
+    return root.querySelector('.auth');
+  };
+  const tip = a2hsTip();
+  const withTip = box => { if (tip) box.append(tip); };
+
+  function form(mode) {
+    const up = mode === 'up';
+    const box = frame(
+      `<div class="seg" role="group"><button type="button" data-mode="in" aria-pressed="${!up}">Giriş</button><button type="button" data-mode="up" aria-pressed="${up}">Kayıt</button></div>`
+      + '<label class="lbl" for="au-user">Kullanıcı adı</label><input class="t" id="au-user" autocomplete="username" autocapitalize="none" spellcheck="false">'
+      + '<label class="lbl" for="au-pass">Şifre</label>'
+      + `<input class="t" id="au-pass" type="password" autocomplete="${up ? 'new-password' : 'current-password'}"${up ? ' placeholder="En az 6 karakter"' : ''}>`
+      + (up && !invite ? '<label class="lbl" for="au-code">Davet kodu</label><input class="t" id="au-code" autocapitalize="characters" spellcheck="false">' : '')
+      + '<p class="au-err" id="au-err" role="alert"></p>'
+      + `<button class="go" id="au-submit" type="button">${up ? 'Kayıt ol' : 'Giriş yap'}</button>`);
+    withTip(box);
+    for (const b of box.querySelectorAll('[data-mode]')) b.addEventListener('click', () => form(b.dataset.mode));
+    const submit = box.querySelector('#au-submit');
+    const run = async () => {
+      const username = box.querySelector('#au-user').value.trim();
+      const password = box.querySelector('#au-pass').value;
+      const err = box.querySelector('#au-err');
+      err.textContent = '';
+      if (!validUsername(username)) { err.textContent = 'Kullanıcı adı 3-20 karakter: harf, rakam, _ ve . olabilir'; return; }
+      busy(submit, true);
+      try {
+        if (up) {
+          const code = invite || box.querySelector('#au-code').value.trim();
+          await store.signUp(username, password, code);
+          await claimStep(root, { store, onDone }, username);
+        } else {
+          await store.signIn(username, password);
+          onDone();
+        }
+      } catch (e) {
+        err.textContent = errorText(e, 'user');
+        busy(submit, false);
+      }
+    };
+    submit.addEventListener('click', run);
+    box.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
   }
 
   form(fresh ? 'up' : 'in');
