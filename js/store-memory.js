@@ -206,9 +206,8 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
       return clone(rec);
     },
     async cancelTournament(id) {
-      const d = load(); const u = me(d);
+      const d = load(); me(d);
       const t = d.tournaments.find(x => x.id === id) || fail('not_found', 'Turnuva yok');
-      if (t.created_by !== u.id && !u.is_admin) fail('forbidden', 'Turnuvayı yalnız kuran ya da yönetici iptal eder');
       if (t.status === 'active') t.status = 'cancelled';
       save(d);
     },

@@ -253,6 +253,17 @@ export default function runStoreContract(test, h) {
     } finally { await c.cancelTournament(tour.id).catch(() => {}); }
   });
 
+  test('any member can cancel a tournament', async (t) => {
+    const { user } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    if (await otherActive(a.c)) return t.skip('backend has an active tournament');
+    const { tour } = await mkTournament(a.c);
+    try {
+      await b2.c.cancelTournament(tour.id);
+      assert.equal((await findT(a.c, tour.id)).status, 'cancelled');
+    } finally { await a.c.cancelTournament(tour.id).catch(() => {}); }
+  });
+
   test('claims expire after 30 minutes; claimSlot overwrites', async (t) => {
     if (h.skipTime || !h.clientAt) return t.skip('time control not available');
     const { b } = await setup();
