@@ -14,7 +14,8 @@ export const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } ca
 
 export const uuid = () => crypto.randomUUID();
 
-export const normalizeName = s => String(s).trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
+// Anahtar/karsilastirma icin: tr kucuk harf, sonra noktasiz ı -> i (ALI = Alı = ALİ = ali). Gorunen ad degismez.
+export const normalizeName = s => String(s).trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr').replace(/ı/g, 'i');
 
 const cpLen = s => [...s].length;
 

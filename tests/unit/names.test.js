@@ -5,7 +5,8 @@ import { validUsername, usernameToEmail, validPlayerName, sameName } from '../..
 test('usernameToEmail is case and Turkish insensitive', () => {
   assert.equal(usernameToEmail('İlker'), usernameToEmail('ilker'));
   assert.equal(usernameToEmail('Ali'), usernameToEmail('ALİ'));
-  assert.notEqual(usernameToEmail('Ali'), usernameToEmail('Alı'));
+  assert.equal(usernameToEmail('Ali'), usernameToEmail('Alı'));
+  assert.equal(usernameToEmail('MESIH'), usernameToEmail('mesih'));
 });
 
 test('usernameToEmail is a valid email', () => {
@@ -34,5 +35,13 @@ test('validPlayerName', () => {
 
 test('sameName ignores spaces and case', () => {
   assert.equal(sameName('  Berk  Y ', 'berk y'), true);
+  assert.equal(sameName('Ali', 'Veli'), false);
+});
+
+test('sameName folds dotless i with ASCII I', () => {
+  assert.equal(sameName('MESIH', 'mesih'), true);
+  assert.equal(sameName('ISIL', 'ısıl'), true);
+  assert.equal(sameName('ALI', 'Alı'), true);
+  assert.equal(sameName('ALİ', 'ali'), true);
   assert.equal(sameName('Ali', 'Veli'), false);
 });
