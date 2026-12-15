@@ -20,7 +20,7 @@ async function boot() {
   if (timer) { clearInterval(timer); timer = null; }
   if (!session) { renderAuth(root, { store, onDone: boot }); return; }
 
-  const sync = createSync({ store, storage: localStorage });
+  const sync = createSync({ store, storage: localStorage, userId: session.userId });
   if (new URLSearchParams(location.search).get('store') === 'memory') window.__bust = { store, sync };
   // Turnuva maci bitince turnuva sekmesine don; final karar verildiyse sampiyon ekrani.
   const onMatchEnd = rec => {

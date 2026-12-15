@@ -132,12 +132,37 @@ test('sign out warns about pending matches', async ({ page }) => {
     created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null, turns: [],
   }));
   await page.locator('#me-out').click();
-  await expect(page.locator('#mp')).toHaveText('Gönderilmemiş 1 maç var. Çıkış yaparsan bu telefondaki kayıtlar silinmez ama başka hesapla gönderilemez.');
+  await expect(page.locator('#mp')).toHaveText('Gönderilmemiş 1 maç var. Bu telefonda bekler, aynı hesapla tekrar girince gönderilir.');
   await page.locator('#mbs').getByRole('button', { name: 'Vazgeç' }).click();
   await expect(page.locator('#me-out')).toBeVisible();
   await page.locator('#me-out').click();
   await page.locator('#mbs').getByRole('button', { name: 'Yine de çık' }).click();
   await expect(page.locator('#au-submit')).toBeVisible();
+});
+
+test('sign out clears the running game and setup but keeps the queue, tagged with the user (Q7)', async ({ page }) => {
+  await seedLoggedIn(page, { players: [ME] });
+  await openMe(page);
+  await page.evaluate(() => {
+    window.__bust.sync.finishMatch({
+      id: '44444444-4444-4444-8444-444444444444', played_at: '2026-12-14T10:00:00.000Z', start_score: 301,
+      teams: [{ name: 'A', players: [] }, { name: 'B', players: [] }], winner_team: 0,
+      created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null, turns: [],
+    });
+    localStorage.setItem('bust.game', '{"screen":"game"}');
+    localStorage.setItem('bust.setup', '{"start":301}');
+  });
+  await page.locator('#me-out').click();
+  await page.locator('#mbs').getByRole('button', { name: 'Yine de çık' }).click();
+  await expect(page.locator('#au-submit')).toBeVisible();
+  const st = await page.evaluate(() => ({
+    game: localStorage.getItem('bust.game'), setup: localStorage.getItem('bust.setup'),
+    queue: JSON.parse(localStorage.getItem('bust.queue')),
+  }));
+  expect(st.game).toBeNull();
+  expect(st.setup).toBeNull();
+  expect(st.queue).toHaveLength(1);
+  expect(st.queue[0].userId).toBeTruthy();
 });
 
 test('sign out without pending goes to auth', async ({ page }) => {

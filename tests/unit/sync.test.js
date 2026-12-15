@@ -37,7 +37,7 @@ const mkMatch = (n, p1, p2, extra = {}) => ({
   id: id(n), played_at: NOW.toISOString(), start_score: 301,
   teams: [{ name: 'A', players: [p1] }, { name: 'B', players: [p2] }],
   winner_team: 0, created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null,
-  turns: [{ seq: 0, team: 0, player_id: p1, round: 1, score: 301, bust: false, finish: true }],
+  turns: [{ seq: 0, team: 0, player_id: p1, round: 1, score: 100, bust: false, finish: true }],
   ...extra,
 });
 
@@ -371,4 +371,40 @@ test('rate_limited keeps the match queued like offline (M3)', async () => {
   const r = await s.flush();
   assert.equal(r.sent, 1);
   assert.equal(s.pending(), 0);
+});
+
+test('Q7: queued jobs carry the user id and only that user sends them', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const a = createSync({ store, storage, now, userId: 'user-a' });
+  a.finishMatch(mkMatch(10, p1.id, p2.id));
+  assert.equal(JSON.parse(storage.getItem('bust.queue'))[0].userId, 'user-a');
+  assert.equal(a.pending(), 1);
+  // baska kullanici ayni telefonda: kuyrukta bekler, sayilmaz, gonderilmez
+  const b = createSync({ store, storage, now, userId: 'user-b' });
+  assert.equal(b.pending(), 0);
+  assert.deepEqual(await b.flush(), { sent: 0, failed: [], rejected: [] });
+  assert.equal(JSON.parse(storage.getItem('bust.queue')).length, 1);
+  assert.equal((await raw.listMatches()).length, 0);
+  // B kendi isini gonderirken A'nin isi yerinde kalir
+  b.finishMatch(mkMatch(11, p1.id, p2.id));
+  assert.equal(b.pending(), 1);
+  assert.equal((await b.flush()).sent, 1);
+  assert.deepEqual(JSON.parse(storage.getItem('bust.queue')).map(j => j.rec.id), [id(10)]);
+  // A geri gelince kendi isi gider
+  const a2 = createSync({ store, storage, now, userId: 'user-a' });
+  assert.equal(a2.pending(), 1);
+  assert.equal((await a2.flush()).sent, 1);
+  assert.equal(JSON.parse(storage.getItem('bust.queue')).length, 0);
+});
+
+test('Q7: jobs without a user id (old queue) go out with the current session', async () => {
+  const { storage, raw, store } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  storage.setItem('bust.queue', JSON.stringify([{ kind: 'match', rec: mkMatch(10, p1.id, p2.id) }]));
+  const s = createSync({ store, storage, now, userId: 'user-z' });
+  assert.equal(s.pending(), 1);
+  assert.equal((await s.flush()).sent, 1);
 });

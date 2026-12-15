@@ -64,11 +64,17 @@ export function renderMe(root, ctx) {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { modal('Yedek alınamadı', errorText(e, 'user'), [{ label: 'Tamam' }]); }
   });
-  const out = async () => { try { await store.signOut(); } finally { location.reload(); } };
+  // Cikista devam eden mac/kurulum ve kullaniciya ozel onbellek silinir; gonderim sirasi (bust.queue) silinmez.
+  const out = async () => {
+    try { await store.signOut(); } finally {
+      try { for (const k of ['bust.game', 'bust.setup', 'bust.cache']) localStorage.removeItem(k); } catch (e) {}
+      location.reload();
+    }
+  };
   gen.querySelector('#me-out').addEventListener('click', () => {
     const n = sync.pending();
     if (n > 0) {
-      modal('Çıkış yapılsın mı?', `Gönderilmemiş ${n} maç var. Çıkış yaparsan bu telefondaki kayıtlar silinmez ama başka hesapla gönderilemez.`,
+      modal('Çıkış yapılsın mı?', `Gönderilmemiş ${n} maç var. Bu telefonda bekler, aynı hesapla tekrar girince gönderilir.`,
         [{ label: 'Yine de çık', cls: 'red', fn: out }, { label: 'Vazgeç' }]);
     } else out();
   });

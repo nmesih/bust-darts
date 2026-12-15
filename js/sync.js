@@ -4,6 +4,8 @@
 // Sira sirayla islenir; 'offline' / 'rate_limited' (ya da ag TypeError'u) akisi durdurur, is basta kalir.
 // Kalici hatalarda (invalid/conflict/forbidden/not_found) is atilir ve 'bust.failed'a yazilir; auth ve bilinmeyen
 // hatalarda is sirada kalir, akis durur (bilinmeyenlerde MAX_TRIES denemeden sonra atilir).
+// Her is, siraya giren kullanicinin userId'sini tasir; yalniz oturumdaki kullanicinin isleri gonderilir ve sayilir,
+// digerleri o kisi tekrar girene kadar bekler. userId'si olmayan eski isler mevcut oturumla gider.
 
 import { uuid, sameName } from './util.js';
 
@@ -15,7 +17,7 @@ const MAX_TRIES = 5;
 const REFRESH_MIN_MS = 60000;
 const clone = v => JSON.parse(JSON.stringify(v));
 
-export function createSync({ store, storage, now = () => new Date() }) {
+export function createSync({ store, storage, now = () => new Date(), userId = null }) {
   const read = (k, fallback) => {
     try { const v = JSON.parse(storage.getItem(k)); return v ?? fallback; } catch (e) { return fallback; }
   };
@@ -39,7 +41,9 @@ export function createSync({ store, storage, now = () => new Date() }) {
 
   const persistQueue = () => write(QUEUE_KEY, queue);
   const emit = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) {} } };
-  const pending = () => queue.filter(isM).length;
+  const mine = j => !userId || !j.userId || j.userId === userId;
+  const enqueue = j => { if (userId) j.userId = userId; queue.push(j); };
+  const pending = () => queue.filter(j => isM(j) && mine(j)).length;
   const persistFailed = () => write(FAILED_KEY, failedList);
   const changed = () => { persistQueue(); emit(); };
 
@@ -51,6 +55,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
   // Gonderilmemis yerel durumu veri uzerine yeniden uygular.
   const reapply = () => {
     for (const j of queue) {
+      if (!mine(j)) continue;
       if (j.kind === 'player') {
         if (!data.players.some(p => p.id === j.player.id)) data.players.push(clone(j.player));
       } else if (j.kind === 'match' || j.kind === 'tmatch') {
@@ -110,7 +115,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
   function addPlayer({ name, emoji, color }) {
     const player = { id: uuid(), name, emoji, color, user_id: null, created_by: null, deleted_at: null };
     data.players.push(player);
-    queue.push({ kind: 'player', player: clone(player) });
+    enqueue({ kind: 'player', player: clone(player) });
     changed();
     return player;
   }
@@ -121,7 +126,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
     queue = queue.filter(j => !(isM(j) && j.rec.id === r.id && j !== running));
     failedList = failedList.filter(f => f.id !== r.id);
     persistFailed();
-    queue.push({ kind: r.tournament_id ? 'tmatch' : 'match', rec: r });
+    enqueue({ kind: r.tournament_id ? 'tmatch' : 'match', rec: r });
     putMatch(clone(r));
     changed();
   }
@@ -132,7 +137,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
     const removed = before - queue.length;
     const inflight = !!running && isM(running) && running.rec.id === id && queue.includes(running);
     // Zaten gonderilmis ya da su an gonderilen mac icin silme isi, gonderimden sonra calisir.
-    if (!removed || inflight) queue.push({ kind: 'delete', id });
+    if (!removed || inflight) enqueue({ kind: 'delete', id });
     failedList = failedList.filter(f => f.id !== id);
     persistFailed();
     const m = data.matches.find(x => x.id === id);
@@ -187,8 +192,7 @@ export function createSync({ store, storage, now = () => new Date() }) {
       await null; // finally, atamadan once calisip inflight'i takili birakmasin
       const out = { sent: 0, failed: [], rejected: [] };
       try {
-        while (queue.length) {
-          const j = queue[0];
+        for (let j = queue.find(mine); j; j = queue.find(mine)) {
           running = j;
           try {
             await runJob(j, out);
