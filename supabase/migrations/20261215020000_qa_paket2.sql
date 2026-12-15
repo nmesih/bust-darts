@@ -123,3 +123,5 @@ end $$;
 
 revoke execute on function public.hook_before_user_created(jsonb) from public, anon, authenticated;
 grant execute on function public.hook_before_user_created(jsonb) to supabase_auth_admin;
+-- Auth sunucusu hook fonksiyonunu cagirabilsin diye sema kullanim izni (Supabase hook dokumanindaki gibi).
+grant usage on schema public to supabase_auth_admin;
