@@ -54,5 +54,14 @@ async function boot() {
 
 boot();
 if ('serviceWorker' in navigator && /^(https:|http:\/\/localhost)/.test(location.href)) {
+  // Yeni surum devralinca sayfa bir kez yenilenir; ilk kurulumda (onceden denetleyen yoksa) yenilenmez.
+  let hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; }
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }

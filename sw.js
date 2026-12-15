@@ -1,6 +1,6 @@
 // Offline support: serve the app shell from cache, refresh in the background.
 // SHELL is maintained by hand; tests/unit/sw.test.js fails if it drifts from disk.
-const CACHE = 'bust-v4';
+const CACHE = 'bust-v5';
 const SHELL = [
   './',
   './index.html',
@@ -31,7 +31,7 @@ const SHELL = [
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
