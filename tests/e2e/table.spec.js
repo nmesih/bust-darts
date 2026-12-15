@@ -88,3 +88,17 @@ test('card works for a player with no matches', async ({ page }) => {
   }, DENIZ.id);
   await expect(page.locator('.pcard')).toContainText('Henüz maç yok');
 });
+
+test('delete refused because another tournament is running shows its own message (Q5)', async ({ page }) => {
+  const m1 = match(0, ALI, BERK, 0, [100]);
+  await seedLoggedIn(page, { players: PLAYERS, matches: [m1] });
+  await openTable(page);
+  await page.waitForFunction(() => window.__bust);
+  await page.evaluate(() => {
+    window.__bust.store.deleteMatch = async () => { const e = new Error('conflict'); e.name = 'StoreError'; e.code = 'conflict'; e.reason = 'tournament_busy'; throw e; };
+  });
+  await page.locator('.lrow', { hasText: 'test_Ali' }).click();
+  await page.locator('.pcard .del').first().click();
+  await page.locator('#modal').getByRole('button', { name: 'Sil', exact: true }).click();
+  await expect(page.locator('#modal')).toContainText('Bu maçın turnuvası bitti ve şu an başka bir turnuva sürüyor, önce o turnuvayı bitir ya da iptal et.');
+});

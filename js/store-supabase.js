@@ -17,7 +17,7 @@ export function mapError(error, status) {
   if (error instanceof StoreError) return error;
   const msg = String((error && error.message) || '');
   const code = error && error.code;
-  if (code === 'P0001' && CODES.has(msg)) return new StoreError(msg);
+  if (code === 'P0001' && CODES.has(msg)) return new StoreError(msg, msg, (error && error.hint) || undefined);
   if (code === '42501' || code === 'PGRST301' || code === 'PGRST302') return new StoreError('auth', msg);
   // Hiz siniri (429): baglanti var, sunucu bekletiyor; 'offline' sayilmaz.
   if (status === 429 || code === 'over_request_rate_limit' || code === 'over_email_send_rate_limit' || code === 'rate_limited' || RATE_RE.test(msg)) return new StoreError('rate_limited', msg);

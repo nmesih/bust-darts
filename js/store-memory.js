@@ -19,17 +19,22 @@ import { uuid, normalizeName, sameName, validUsername, validPlayerName } from '.
 import { bracketState, canDeleteMatch } from './bracket.js';
 
 export class StoreError extends Error {
-  constructor(code, message) {
+  constructor(code, message, reason) {
     super(message || code);
     this.name = 'StoreError';
     this.code = code;
+    if (reason) this.reason = reason; // ayni kodun alt turu (ornek: conflict / tournament_busy)
   }
 }
 
 const DATA_KEY = 'bust.mem';
 const CLAIM_TTL_MS = 30 * 60 * 1000;
 const clone = v => JSON.parse(JSON.stringify(v));
-const fail = (code, msg) => { throw new StoreError(code, msg); };
+const fail = (code, msg, reason) => { throw new StoreError(code, msg, reason); };
+
+// Arayuzun uretebildigi sinirlar (ui/play.js: MAX_TEAMS, MAX_PLAYERS, ozel baslangic 2..9999). SQL _check_match ile ayni.
+const MAX_TEAMS = 4, MAX_PLAYERS = 4, MAX_TURNS = 3000, MAX_ROUND = 1000;
+const FUTURE_SLACK_MS = 60 * 60 * 1000;
 
 export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => new Date(), sessionKey = 'bust.mem.session' }) {
   const load = () => {
@@ -70,23 +75,60 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
     t.champion_team = champ;
   };
 
-  const prepMatch = (rec, user) => {
-    if (!rec || typeof rec.id !== 'string' || !Array.isArray(rec.teams) || rec.teams.length < 2 ||
-        !Number.isInteger(rec.winner_team) || rec.winner_team < 0 || rec.winner_team >= rec.teams.length) {
-      fail('invalid', 'Geçersiz maç');
+  // Mac kaydi dogrulamasi (SQL _check_match ile ayni kurallar). Gecersizse 'invalid'.
+  const checkMatch = (d, rec) => {
+    const bad = () => fail('invalid', 'Geçersiz maç');
+    if (!rec || typeof rec.id !== 'string' || !Array.isArray(rec.teams)) bad();
+    const n = rec.teams.length;
+    if (n < 2 || n > MAX_TEAMS) bad();
+    if (!Number.isInteger(rec.winner_team) || rec.winner_team < 0 || rec.winner_team >= n) bad();
+    if (!Number.isInteger(rec.start_score) || rec.start_score < 2 || rec.start_score > 9999) bad();
+    if (typeof rec.played_at === 'string') {
+      const t = Date.parse(rec.played_at);
+      if (isNaN(t) || t > now().getTime() + FUTURE_SLACK_MS) bad();
     }
+    const seen = new Set();
+    for (const tm of rec.teams) {
+      if (!tm || typeof tm !== 'object' || !Array.isArray(tm.players)) bad();
+      if (tm.players.length < 1 || tm.players.length > MAX_PLAYERS) bad();
+      for (const pid of tm.players) {
+        if (typeof pid !== 'string' || seen.has(pid)) bad();
+        seen.add(pid);
+        if (!d.players.some(p => p.id === pid && !p.deleted_at)) bad();
+      }
+      if (tm.tteam !== undefined && tm.tteam !== null && !Number.isInteger(tm.tteam)) bad();
+    }
+    if (rec.turns !== undefined && rec.turns !== null) {
+      if (!Array.isArray(rec.turns) || rec.turns.length > MAX_TURNS) bad();
+      for (const x of rec.turns) {
+        if (!x || !Number.isInteger(x.seq) || x.seq < 0 || !Number.isInteger(x.team) || x.team < 0 || x.team >= n ||
+            !Number.isInteger(x.round) || x.round < 1 || x.round > MAX_ROUND ||
+            !Number.isInteger(x.score) || x.score < 0 || x.score > 180 ||
+            typeof x.bust !== 'boolean' || typeof x.finish !== 'boolean' ||
+            !rec.teams[x.team].players.includes(x.player_id)) bad();
+      }
+    }
+  };
+
+  const prepMatch = (d, rec, user) => {
+    checkMatch(d, rec);
     return {
       ...clone(rec),
-      created_by: rec.created_by ?? user.id,
+      created_by: user.id,
       tournament_id: rec.tournament_id ?? null,
       tournament_slot: rec.tournament_slot ?? null,
       deleted_at: null,
       turns: clone(rec.turns || []),
     };
   };
-  const putMatch = (d, m) => {
+  // Var olan maci yalniz giren ya da yonetici degistirebilir (silinmisi geri acmak dahil); giren degismez.
+  const putMatch = (d, m, user) => {
     const i = d.matches.findIndex(x => x.id === m.id);
-    if (i >= 0) d.matches[i] = m; else d.matches.push(m);
+    if (i >= 0) {
+      if (d.matches[i].created_by !== user.id && !user.is_admin) fail('forbidden', 'Bu maç başkasına ait');
+      m.created_by = d.matches[i].created_by;
+      d.matches[i] = m;
+    } else d.matches.push(m);
   };
 
   return {
@@ -171,9 +213,12 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
     },
     async saveMatch(rec) {
       const d = load(); const u = me(d);
-      const m = prepMatch(rec, u);
-      putMatch(d, m);
-      refreshTournament(d, d.tournaments.find(t => t.id === m.tournament_id));
+      const m = prepMatch(d, rec, u);
+      // Turnuva maclari yalniz reportTournamentMatch ile girilir.
+      if (m.tournament_id || m.tournament_slot) fail('invalid', 'Turnuva maçı bu yoldan kaydedilmez');
+      const old = d.matches.find(x => x.id === m.id);
+      if (old && old.tournament_id) fail('invalid', 'Turnuva maçı bu yoldan değiştirilmez');
+      putMatch(d, m, u);
       save(d);
     },
     async deleteMatch(id) {
@@ -182,6 +227,9 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
       if (m.deleted_at) return;
       if (m.created_by !== u.id && !u.is_admin) fail('forbidden', 'Maçı yalnız giren ya da yönetici silebilir');
       const t = m.tournament_id && d.tournaments.find(x => x.id === m.tournament_id);
+      if (t && t.status === 'done' && d.tournaments.some(x => x.id !== t.id && x.status === 'active')) {
+        fail('conflict', 'Turnuva bitti, başka turnuva sürüyor', 'tournament_busy');
+      }
       if (t && m.tournament_slot && !canDeleteMatch(t, d.matches, id)) fail('conflict', 'Sonraki turda oynanmış maç var');
       m.deleted_at = iso();
       refreshTournament(d, t);
@@ -214,7 +262,7 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
     },
     async reportTournamentMatch(rec) {
       const d = load(); const u = me(d);
-      const m = prepMatch(rec, u);
+      const m = prepMatch(d, rec, u);
       const t = d.tournaments.find(x => x.id === m.tournament_id);
       let accepted = false;
       if (t && t.status === 'active') {
@@ -225,7 +273,7 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
           tt.every(x => s.teams.includes(x)) && tt[0] !== tt[1];
       }
       if (!accepted) { m.tournament_id = null; m.tournament_slot = null; }
-      putMatch(d, m);
+      putMatch(d, m, u);
       if (accepted) refreshTournament(d, t);
       save(d);
       return { accepted };

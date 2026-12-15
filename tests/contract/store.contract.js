@@ -46,6 +46,20 @@ export default function runStoreContract(test, h) {
       created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null, turns: [], ...over,
     };
   }
+  // Gecerli bir ikili mac: iki gercek oyuncu, ikisi de kendi takiminda.
+  async function duel(c, over = {}) {
+    const p = await mkPlayer(c, 'dp'), q = await mkPlayer(c, 'dq');
+    return {
+      ...rec({
+        teams: [{ name: 'A', players: [p.id] }, { name: 'B', players: [q.id] }],
+        turns: [{ seq: 0, team: 0, player_id: p.id, round: 1, score: 100, bust: false, finish: false }],
+        ...over,
+      }),
+      _p: p.id, _q: q.id,
+    };
+  }
+  const clean = m => { const { _p, _q, ...r } = m; return r; };
+  const reasonOf = async p => { try { await p; } catch (e) { return e.reason ?? null; } return 'no-error'; };
   // 4 takimli turnuva: r1m0 = 0v1, r1m1 = 2v3, final r2m0.
   async function mkTournament(c, { bo = 1 } = {}) {
     const teams = [];
@@ -161,7 +175,7 @@ export default function runStoreContract(test, h) {
   test('saveMatch idempotent; delete then save restores', async () => {
     const { user } = await setup();
     const { c } = await user('a');
-    const m = rec();
+    const m = clean(await duel(c));
     await c.saveMatch(m);
     await c.saveMatch(m);
     assert.equal((await c.listMatches()).filter(x => x.id === m.id).length, 1);
@@ -295,14 +309,14 @@ export default function runStoreContract(test, h) {
   test('only the creator or an admin can delete a match', async () => {
     const { user, admin } = await setup();
     const a = await user('a'), b2 = await user('b');
-    const m = rec();
+    const m = clean(await duel(a.c));
     await a.c.saveMatch(m);
     assert.equal(await code(b2.c.deleteMatch(m.id)), 'forbidden');
     assert.equal((await findM(a.c, m.id)).deleted_at, null);
     await a.c.deleteMatch(m.id);
     assert.ok((await findM(a.c, m.id)).deleted_at);
     if (admin) {
-      const n = rec();
+      const n = clean(await duel(b2.c));
       await b2.c.saveMatch(n);
       await admin.deleteMatch(n.id);
       assert.ok((await findM(admin, n.id)).deleted_at);
@@ -372,7 +386,8 @@ export default function runStoreContract(test, h) {
     const { user, admin } = await setup();
     const a = await user('a');
     const p = await mkPlayer(a.c, 'p');
-    await a.c.saveMatch(rec({ teams: [{ name: 'A', players: [p.id] }, { name: 'B', players: [] }] }));
+    const q = await mkPlayer(a.c, 'q');
+    await a.c.saveMatch(rec({ teams: [{ name: 'A', players: [p.id] }, { name: 'B', players: [q.id] }] }));
     assert.equal(await code(admin.deletePlayer(p.id)), 'conflict');
   });
 
@@ -391,12 +406,146 @@ export default function runStoreContract(test, h) {
     const { user } = await setup();
     const { c } = await user('a');
     const p = await mkPlayer(c, 'p');
-    const m = rec();
+    const m = clean(await duel(c));
     await c.saveMatch(m);
     const all = await c.exportAll();
     assert.ok(all.exported_at);
     assert.ok(all.players.some(x => x.id === p.id));
     assert.ok(all.matches.some(x => x.id === m.id));
     assert.ok(Array.isArray(all.tournaments));
+  });
+
+  // --- QA paket 1 ---
+
+  test('Q1: another member cannot overwrite or reopen a match; owner and admin can', async () => {
+    const { user, admin } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const m = clean(await duel(a.c));
+    await a.c.saveMatch(m);
+    assert.equal(await code(b2.c.saveMatch({ ...m, winner_team: 1 })), 'forbidden');
+    assert.equal((await findM(a.c, m.id)).winner_team, 0);
+    // sahibi ayni maci tekrar gonderebilir ve degistirebilir
+    await a.c.saveMatch({ ...m, winner_team: 1 });
+    assert.equal((await findM(a.c, m.id)).winner_team, 1);
+    // silinmis maci baskasi geri acamaz
+    await a.c.deleteMatch(m.id);
+    assert.equal(await code(b2.c.saveMatch(m)), 'forbidden');
+    assert.ok((await findM(a.c, m.id)).deleted_at);
+    await a.c.saveMatch(m);
+    assert.equal((await findM(a.c, m.id)).deleted_at, null);
+    if (admin) {
+      await admin.saveMatch({ ...m, winner_team: 0 });
+      const got = await findM(a.c, m.id);
+      assert.equal(got.winner_team, 0);
+      assert.equal(got.created_by, a.s.userId);
+    }
+  });
+
+  test('Q1: reportTournamentMatch cannot overwrite another member\'s match', async (t) => {
+    const { user } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    if (await otherActive(a.c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(a.c);
+    try {
+      const m1 = tmatch(tour, teams, 'r1m0', 0, 1, 0);
+      assert.equal((await a.c.reportTournamentMatch(m1)).accepted, true);
+      assert.equal(await code(b2.c.reportTournamentMatch({ ...m1, winner_team: 1 })), 'forbidden');
+      assert.equal((await findM(a.c, m1.id)).winner_team, 0);
+      assert.equal((await findT(a.c, tour.id)).status, 'active');
+    } finally { await a.c.cancelTournament(tour.id).catch(() => {}); }
+  });
+
+  test('Q2: match content is validated', async () => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    const base = await duel(c);
+    const { _p: p, _q: q } = base;
+    const stranger = await mkPlayer(c, 'str');
+    const gone = await mkPlayer(c, 'gone');
+    const teams2 = [{ name: 'A', players: [p] }, { name: 'B', players: [q] }];
+    const turn = (over = {}) => ({ seq: 0, team: 0, player_id: p, round: 1, score: 60, bust: false, finish: false, ...over });
+    const soon = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+    const cases = {
+      'score over 180': { turns: [turn({ score: 181 })] },
+      'negative score': { turns: [turn({ score: -5 })] },
+      'team out of range': { turns: [turn({ team: 2 })] },
+      'negative team': { turns: [turn({ team: -1 })] },
+      'player not in that team': { turns: [turn({ team: 1 })] },
+      'unknown player in turn': { turns: [turn({ player_id: crypto.randomUUID() })] },
+      'round zero': { turns: [turn({ round: 0 })] },
+      'huge round': { turns: [turn({ round: 100000 })] },
+      'too many turns': { turns: Array.from({ length: 3001 }, (_, i) => turn({ seq: i, score: 0, bust: true })) },
+      'empty team': { teams: [{ name: 'A', players: [p] }, { name: 'B', players: [] }] },
+      'five players in a team': { teams: [{ name: 'A', players: [p, ...(await Promise.all([1, 2, 3, 4].map(i => mkPlayer(c, 'f' + i)))).map(x => x.id)] }, { name: 'B', players: [q] }] },
+      'five teams': { teams: [...teams2, ...(await Promise.all([1, 2, 3].map(async i => ({ name: 'T' + i, players: [(await mkPlayer(c, 'g' + i)).id] }))))] },
+      'same player in both teams': { teams: [{ name: 'A', players: [p] }, { name: 'B', players: [p] }] },
+      'same player twice in a team': { teams: [{ name: 'A', players: [p, p] }, { name: 'B', players: [q] }] },
+      'unknown player in team': { teams: [{ name: 'A', players: [p] }, { name: 'B', players: [crypto.randomUUID()] }] },
+      'winner out of range': { winner_team: 2 },
+      'negative winner': { winner_team: -1 },
+      'start score too low': { start_score: 1 },
+      'start score too high': { start_score: 10000 },
+      'played far in the future': { played_at: soon },
+    };
+    for (const [name, over] of Object.entries(cases)) {
+      assert.equal(await code(c.saveMatch(clean({ ...base, id: crypto.randomUUID(), ...over }))), 'invalid', name);
+    }
+    // gecerli sinirlar kabul edilir
+    const fine = clean({ ...base, id: crypto.randomUUID(), start_score: 9999,
+      turns: [turn({ score: 180 }), turn({ seq: 1, team: 1, player_id: q, score: 0, bust: true })] });
+    assert.equal(await code(c.saveMatch(fine)), null);
+    const four = await Promise.all([0, 1, 2, 3].map(i => mkPlayer(c, 'h' + i)));
+    const four2 = await Promise.all([0, 1, 2, 3].map(i => mkPlayer(c, 'k' + i)));
+    const big = clean({ ...base, id: crypto.randomUUID(), start_score: 2, turns: [],
+      teams: [{ name: 'A', players: four.map(x => x.id) }, { name: 'B', players: four2.map(x => x.id) }] });
+    assert.equal(await code(c.saveMatch(big)), null);
+    const nearFuture = clean({ ...base, id: crypto.randomUUID(), played_at: new Date(Date.now() + 30 * 60000).toISOString() });
+    assert.equal(await code(c.saveMatch(nearFuture)), null);
+    void stranger; void gone;
+  });
+
+  test('Q3: saveMatch refuses tournament fields; tournament matches go through reportTournamentMatch', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(c);
+    try {
+      const m = tmatch(tour, teams, 'r1m0', 0, 1, 0);
+      assert.equal(await code(c.saveMatch(m)), 'invalid');
+      assert.equal(await code(c.saveMatch({ ...m, tournament_slot: null })), 'invalid');
+      assert.equal(await code(c.saveMatch({ ...m, tournament_id: null })), 'invalid');
+      assert.equal(await findM(c, m.id), undefined);
+      assert.equal((await c.reportTournamentMatch(m)).accepted, true);
+      // turnuva maci saveMatch ile yeniden yazilip turnuvadan koparilamaz
+      assert.equal(await code(c.saveMatch({ ...m, tournament_id: null, tournament_slot: null })), 'invalid');
+      assert.equal((await findM(c, m.id)).tournament_slot, 'r1m0');
+    } finally { await c.cancelTournament(tour.id).catch(() => {}); }
+  });
+
+  test('Q5: deleting a finished tournament match is refused while another tournament is active', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const one = await mkTournament(c);
+    let two = null;
+    try {
+      assert.equal((await c.reportTournamentMatch(tmatch(one.tour, one.teams, 'r1m0', 0, 1, 0))).accepted, true);
+      assert.equal((await c.reportTournamentMatch(tmatch(one.tour, one.teams, 'r1m1', 2, 3, 1))).accepted, true);
+      const fin = tmatch(one.tour, one.teams, 'r2m0', 0, 3, 1);
+      assert.equal((await c.reportTournamentMatch(fin)).accepted, true);
+      assert.equal((await findT(c, one.tour.id)).status, 'done');
+      two = await mkTournament(c);
+      assert.equal(await code(c.deleteMatch(fin.id)), 'conflict');
+      assert.equal(await reasonOf(c.deleteMatch(fin.id)), 'tournament_busy');
+      assert.equal((await findM(c, fin.id)).deleted_at, null);
+      assert.equal((await findT(c, one.tour.id)).status, 'done');
+      // baska aktif turnuva kalmayinca bugunku davranis: silinir, turnuva yeniden aktif olur
+      await c.cancelTournament(two.tour.id);
+      await c.deleteMatch(fin.id);
+      assert.equal((await findT(c, one.tour.id)).status, 'active');
+    } finally {
+      if (two) await c.cancelTournament(two.tour.id).catch(() => {});
+      await c.cancelTournament(one.tour.id).catch(() => {});
+    }
   });
 }

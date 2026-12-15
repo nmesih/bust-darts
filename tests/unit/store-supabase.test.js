@@ -28,6 +28,10 @@ test('mapError: raise exception messages become StoreError codes', () => {
   for (const c of ['taken', 'conflict', 'forbidden', 'invalid_invite', 'not_found', 'invalid', 'auth']) {
     assert.equal(mapError({ code: 'P0001', message: c }, 400).code, c);
   }
+  const busy = mapError({ code: 'P0001', message: 'conflict', hint: 'tournament_busy' }, 400);
+  assert.equal(busy.code, 'conflict');
+  assert.equal(busy.reason, 'tournament_busy');
+  assert.equal(mapError({ code: 'P0001', message: 'conflict' }, 400).reason, undefined);
   assert.equal(mapError({ code: '42501', message: 'permission denied' }, 401).code, 'auth');
   assert.equal(mapError(new TypeError('fetch failed'), 0).code, 'offline');
   assert.equal(mapError({ message: 'x' }, 503).code, 'offline');

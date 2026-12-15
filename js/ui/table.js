@@ -159,7 +159,9 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
     try {
       await store.deleteMatch(id);
     } catch (e) {
-      const msg = e && e.code === 'conflict' ? 'Bu maçın kazananı turnuvada sonraki turu oynadı, önce o maçı sil.'
+      const msg = e && e.code === 'conflict' && e.reason === 'tournament_busy'
+          ? 'Bu maçın turnuvası bitti ve şu an başka bir turnuva sürüyor, önce o turnuvayı bitir ya da iptal et.'
+        : e && e.code === 'conflict' ? 'Bu maçın kazananı turnuvada sonraki turu oynadı, önce o maçı sil.'
         : e && e.code === 'forbidden' ? 'Maçı yalnız onu giren kişi ya da yönetici silebilir.'
         : e && e.code === 'offline' ? 'Silmek için internet gerekiyor.'
         : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Maç silinemedi.';
