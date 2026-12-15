@@ -101,10 +101,67 @@ test('remapGamePlayer rewrites ids in teams and undo history (I5)', async () => 
   submit(S, 10);
   remapGamePlayer(S, 'a1', 'zz');
   assert.equal(S.teams[0].players[0].id, 'zz');
-  assert.ok(!S.hist.some(h => h.includes('a1')));
+  assert.ok(!JSON.stringify(S.hist).includes('a1'));
+  const OLD = two();
+  OLD.hist.push(JSON.stringify({ ...OLD, hist: undefined }));
+  remapGamePlayer(OLD, 'a1', 'zz');
+  assert.ok(!OLD.hist.some(h => h.includes('a1')));
   const prev = undo(S);
   assert.equal(prev.teams[0].players[0].id, 'zz');
   assert.equal(toMatchRecord(S, { id: 'x', playedAt: 't', createdBy: null }).teams[0].players[0], 'zz');
   const cfg = remapSetupPlayer({ teams: [{ players: ['a1', null] }, { players: ['b1'] }] }, 'a1', 'zz');
   assert.deepEqual(cfg.teams[0].players, ['zz', null]);
+});
+
+test('Q10: scores that cannot be thrown with three darts are invalid', () => {
+  for (const v of [163, 166, 169, 172, 173, 175, 176, 178, 179, -5]) {
+    const S = two(501);
+    assert.equal(submit(S, v), 'invalid', String(v));
+    assert.equal(S.log.length, 0);
+    assert.equal(S.hist.length, 0);
+  }
+  const S = two(501);
+  for (const v of [180, 177, 174, 170, 0, 1, 60]) assert.notEqual(submit(S, v), 'invalid', String(v));
+});
+
+test('Q8: history entries stay small and undo restores a long game exactly', () => {
+  const S = newGame(9999, [
+    { name: 'A', players: [P('a1', 'A1'), P('a2', 'A2')] },
+    { name: 'B', players: [P('b1', 'B1')] },
+  ], 1);
+  const states = [];
+  for (let i = 0; i < 40; i++) {
+    const snap = JSON.parse(JSON.stringify({ ...S, hist: [] }));
+    states.push(snap);
+    submit(S, i % 7 === 0 ? 180 : 25 + i);
+  }
+  assert.ok(JSON.stringify(S.hist).length < 4000);
+  let cur = S;
+  for (let i = 39; i >= 0; i--) {
+    cur = undo(cur);
+    assert.deepEqual({ ...cur, hist: [] }, states[i]);
+  }
+  assert.equal(undo(cur), null);
+});
+
+test('Q8: undo works across a win and a bust, and an old string history still undoes', () => {
+  const S = two(40);
+  submit(S, 30);
+  assert.equal(submit(S, 50), 'bust');
+  assert.equal(submit(S, 10), 'win');
+  const b = undo(S);
+  assert.equal(b.screen, 'game');
+  assert.equal(b.winner, null);
+  assert.equal(b.teams[0].rem, 10);
+  assert.equal(b.teams[0].players[0].turns, 1);
+  const old = two(61);
+  const snap = { ...old }; delete snap.hist;
+  old.hist.push(JSON.stringify(snap));
+  submit(old, 20);
+  assert.equal(old.hist.length, 2);
+  const o1 = undo(old);
+  assert.equal(o1.teams[0].rem, 61);
+  const o2 = undo(o1);
+  assert.equal(o2.teams[0].rem, 61);
+  assert.equal(o2.log.length, 0);
 });

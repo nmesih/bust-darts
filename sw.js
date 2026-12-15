@@ -1,6 +1,6 @@
 // Offline support: serve the app shell from cache, refresh in the background.
 // SHELL is maintained by hand; tests/unit/sw.test.js fails if it drifts from disk.
-const CACHE = 'bust-v7';
+const CACHE = 'bust-v8';
 const SHELL = [
   './',
   './index.html',

@@ -5,9 +5,37 @@ export const $ = s => document.querySelector(s);
 
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Depolama yazma sonucu: ayni anahtar ust uste basarisiz olursa isleyici yalniz ilk basarisizlikta cagrilir
+// (ekranda uyari yagmuru olmasin); anahtar bir kez yazilabilirse tekrar uyarabilir.
+const failing = new Set();
+let failHandler = null;
+export const onWriteFail = fn => { failHandler = fn; };
+export function reportWrite(k, ok) {
+  if (ok) { failing.delete(k); return; }
+  if (failing.has(k)) return;
+  failing.add(k);
+  try { failHandler && failHandler(k); } catch (e) {}
+}
+// Bunlar yazilamazsa devam eden mac ya da gonderilmemis mac kaybolur.
+export const CRITICAL_KEYS = ['bust.queue', 'bust.game'];
+export const CACHE_KEY_NAME = 'bust.cache';
+
+// Dolu depoda onbellek (sunucudan yeniden dolar) silinir, kritik anahtar bir kez daha denenir.
+export function setWithRoom(storage, k, text) {
+  try { storage.setItem(k, text); return true; } catch (e) { /* dolu olabilir */ }
+  if (k === CACHE_KEY_NAME) { try { storage.removeItem(k); } catch (e) {} return false; }
+  try { storage.removeItem(CACHE_KEY_NAME); storage.setItem(k, text); return true; } catch (e) { return false; }
+}
+
 export const ls = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  // Basari ise true. Kritik anahtarlarin basarisizligi kullaniciya bildirilir (onWriteFail).
+  set(k, v) {
+    let ok = false;
+    try { ok = setWithRoom(localStorage, k, JSON.stringify(v)); } catch (e) { ok = false; }
+    if (CRITICAL_KEYS.includes(k)) reportWrite(k, ok);
+    return ok;
+  },
 };
 
 export const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };

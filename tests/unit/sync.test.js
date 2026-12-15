@@ -408,3 +408,57 @@ test('Q7: jobs without a user id (old queue) go out with the current session', a
   assert.equal(s.pending(), 1);
   assert.equal((await s.flush()).sent, 1);
 });
+
+// Q8: sinirli kotali depo
+const quotaStorage = limit => {
+  const m = new Map();
+  const size = () => [...m].reduce((a, [k, v]) => a + k.length + v.length, 0);
+  return {
+    m,
+    getItem: k => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => {
+      const old = m.has(k) ? m.get(k).length + k.length : 0;
+      if (size() - old + k.length + String(v).length > limit) throw new Error('QuotaExceededError');
+      m.set(k, String(v));
+    },
+    removeItem: k => { m.delete(k); },
+  };
+};
+
+test('Q8: a full store drops the cache so the queue is written, and the queue is saved before the cache', async () => {
+  const { raw, store, flag } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const storage = quotaStorage(2500);
+  storage.setItem('bust.cache', JSON.stringify({ players: [], matches: [], pad: 'x'.repeat(2000) }));
+  const s = createSync({ store, storage, now, userId: 'u' });
+  flag.offline = true;
+  s.finishMatch(mkMatch(1, p1.id, p2.id));
+  assert.equal(storage.getItem('bust.cache'), null);
+  assert.equal(JSON.parse(storage.getItem('bust.queue')).length, 1);
+});
+
+test('Q8: an unwritable queue is reported once, not on every write', async () => {
+  const { util } = { util: await import('../../js/util.js') };
+  const seen = [];
+  util.onWriteFail(k => seen.push(k));
+  const { raw, store, flag } = await setup();
+  const p1 = await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const p2 = await raw.createPlayer({ id: id(2), name: 'Veli', emoji: 'x', color: '#fff' });
+  const s = createSync({ store, storage: quotaStorage(10), now, userId: 'u' });
+  flag.offline = true;
+  s.finishMatch(mkMatch(1, p1.id, p2.id));
+  s.finishMatch(mkMatch(2, p1.id, p2.id));
+  assert.deepEqual(seen, ['bust.queue']);
+  util.onWriteFail(null);
+});
+
+test('Q8: an unwritable cache is removed instead of leaving a stale copy', async () => {
+  const { raw, store } = await setup();
+  await raw.createPlayer({ id: id(1), name: 'Ali', emoji: 'x', color: '#fff' });
+  const storage = quotaStorage(250);
+  storage.m.set('bust.cache', JSON.stringify({ players: [], pad: 'y'.repeat(300) }));
+  const s = createSync({ store, storage, now, userId: 'u' });
+  await s.refresh();
+  assert.equal(storage.getItem('bust.cache'), null);
+});

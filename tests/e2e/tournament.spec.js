@@ -112,6 +112,26 @@ test('second phone sees playing claim', async ({ page }) => {
   expect((await mem(page)).claims.find(c => c.slot === 'r1m0').user_id).toBe(USER.id);
 });
 
+const OTHER = { id: '22222222-2222-4222-8222-222222222222', username: 'baska', password: 'sifre123', is_admin: false };
+
+test('Q4: a member who did not create the tournament has no cancel menu; the creator does', async ({ page }) => {
+  await seedMemory(page, { users: [USER, OTHER], players: [ALI, BERK, CEM, DENIZ], tournaments: [tour()] });
+  await loginAs(page, OTHER.id);
+  await page.goto('/?store=memory');
+  await tab(page, 'Turnuva');
+  await expect(page.locator('.tb-slot[data-slot="r1m0"]')).toContainText('test_Ali');
+  await expect(page.getByRole('button', { name: 'Menü' })).toHaveCount(0);
+});
+
+test('Q4: the creator without admin rights still sees the cancel menu', async ({ page }) => {
+  await seedMemory(page, { users: [USER, OTHER], players: [ALI, BERK, CEM, DENIZ], tournaments: [tour({ created_by: OTHER.id })] });
+  await loginAs(page, OTHER.id);
+  await page.goto('/?store=memory');
+  await tab(page, 'Turnuva');
+  await page.getByRole('button', { name: 'Menü' }).click();
+  await expect(page.getByRole('button', { name: 'Turnuvayı iptal et' })).toBeVisible();
+});
+
 test('cancel keeps league matches', async ({ page }) => {
   const t = tour();
   await seedLoggedIn(page, { players: [ALI, BERK, CEM, DENIZ], tournaments: [t], matches: [mkMatch(1, t, 'r1m0', 0, 1, 0)] });

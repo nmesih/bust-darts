@@ -7,7 +7,7 @@
 // Her is, siraya giren kullanicinin userId'sini tasir; yalniz oturumdaki kullanicinin isleri gonderilir ve sayilir,
 // digerleri o kisi tekrar girene kadar bekler. userId'si olmayan eski isler mevcut oturumla gider.
 
-import { uuid, sameName } from './util.js';
+import { uuid, sameName, setWithRoom, reportWrite, CRITICAL_KEYS } from './util.js';
 
 const CACHE_KEY = 'bust.cache';
 const QUEUE_KEY = 'bust.queue';
@@ -21,7 +21,13 @@ export function createSync({ store, storage, now = () => new Date(), userId = nu
   const read = (k, fallback) => {
     try { const v = JSON.parse(storage.getItem(k)); return v ?? fallback; } catch (e) { return fallback; }
   };
-  const write = (k, v) => { try { storage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  // Basari ise true. Dolu depoda once onbellek silinip kuyruk bir kez daha denenir; kuyruk yazilamazsa kullaniciya bildirilir.
+  const write = (k, v) => {
+    let ok = false;
+    try { ok = setWithRoom(storage, k, JSON.stringify(v)); } catch (e) { ok = false; }
+    if (CRITICAL_KEYS.includes(k)) reportWrite(k, ok);
+    return ok;
+  };
 
   const cache = read(CACHE_KEY, {});
   const data = {
@@ -68,10 +74,11 @@ export function createSync({ store, storage, now = () => new Date(), userId = nu
   };
   reapply();
 
-  const saveCache = () => write(CACHE_KEY, {
+  // Kuyruk once yazilir: onbellek dolarsa kuyruktan once yer acilir, gonderilmemis mac kaybolmaz.
+  const saveCache = () => { persistQueue(); return write(CACHE_KEY, {
     players: data.players, matches: data.matches, tournaments: data.tournaments,
     claims: data.claims, fetchedAt: data.fetchedAt,
-  });
+  }); };
 
   // Ayni anda tek yenileme; calisirken gelen istek, eski okumaya guvenmeden bir tur daha calistirir.
   let refreshing = null, rerun = false;

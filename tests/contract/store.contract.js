@@ -267,15 +267,47 @@ export default function runStoreContract(test, h) {
     } finally { await c.cancelTournament(tour.id).catch(() => {}); }
   });
 
-  test('any member can cancel a tournament', async (t) => {
-    const { user } = await setup();
+  test('Q4: only the creator or an admin can cancel a tournament', async (t) => {
+    const { user, admin } = await setup();
     const a = await user('a'), b2 = await user('b');
     if (await otherActive(a.c)) return t.skip('backend has an active tournament');
     const { tour } = await mkTournament(a.c);
     try {
-      await b2.c.cancelTournament(tour.id);
-      assert.equal((await findT(a.c, tour.id)).status, 'cancelled');
+      assert.equal(await code(b2.c.cancelTournament(tour.id)), 'forbidden');
+      assert.equal((await findT(a.c, tour.id)).status, 'active');
+      if (admin) {
+        await admin.cancelTournament(tour.id);
+        assert.equal((await findT(a.c, tour.id)).status, 'cancelled');
+      } else {
+        await a.c.cancelTournament(tour.id);
+        assert.equal((await findT(a.c, tour.id)).status, 'cancelled');
+      }
     } finally { await a.c.cancelTournament(tour.id).catch(() => {}); }
+  });
+
+  test('Q4: the creator can cancel their own tournament', async (t) => {
+    const { user } = await setup();
+    const a = await user('a');
+    if (await otherActive(a.c)) return t.skip('backend has an active tournament');
+    const { tour } = await mkTournament(a.c);
+    await a.c.cancelTournament(tour.id);
+    assert.equal((await findT(a.c, tour.id)).status, 'cancelled');
+  });
+
+  test('Q12: invite code is case insensitive and trimmed', async () => {
+    const { b } = await setup();
+    await h.client(b).signUp(uname('ci'), PW, '  ' + h.inviteCode.toLowerCase() + ' ');
+  });
+
+  test('Q10: scores that cannot be thrown with three darts are invalid', async () => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    const base = await duel(c);
+    const turn = score => ({ seq: 0, team: 0, player_id: base._p, round: 1, score, bust: false, finish: false });
+    for (const sc of [163, 166, 169, 172, 173, 175, 176, 178, 179]) {
+      assert.equal(await code(c.saveMatch(clean({ ...base, id: crypto.randomUUID(), turns: [turn(sc)] }))), 'invalid', String(sc));
+    }
+    assert.equal(await code(c.saveMatch(clean({ ...base, id: crypto.randomUUID(), turns: [turn(180), { ...turn(177), seq: 1 }, { ...turn(170), seq: 2 }] }))), null);
   });
 
   test('claims expire after 30 minutes; claimSlot overwrites', async (t) => {

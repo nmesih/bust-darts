@@ -102,3 +102,40 @@ test('delete refused because another tournament is running shows its own message
   await page.locator('#modal').getByRole('button', { name: 'Sil', exact: true }).click();
   await expect(page.locator('#modal')).toContainText('Bu maçın turnuvası bitti ve şu an başka bir turnuva sürüyor, önce o turnuvayı bitir ya da iptal et.');
 });
+
+test('Q9: a match still waiting in the queue can be deleted from the card without a server call', async ({ page }) => {
+  await seedLoggedIn(page, { players: PLAYERS, matches: [] });
+  await openTable(page);
+  await page.waitForFunction(() => window.__bust);
+  const m = match(0, ALI, BERK, 0, [100]);
+  await page.evaluate(r => {
+    const b = window.__bust;
+    window.__deleteCalls = 0;
+    b.store.saveMatch = async () => { const e = new Error('offline'); e.name = 'StoreError'; e.code = 'offline'; throw e; };
+    b.store.deleteMatch = async () => { window.__deleteCalls++; };
+    b.sync.finishMatch(r);
+  }, m);
+  await page.locator('.lrow', { hasText: 'test_Ali' }).click();
+  await expect(page.locator('.pcard .mrow')).toHaveCount(1);
+  await page.locator('.pcard .del').first().click();
+  await page.locator('#modal').getByRole('button', { name: 'Sil', exact: true }).click();
+  await expect(page.locator('.pcard .mrow')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__deleteCalls)).toBe(0);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('bust.queue')).length)).toBe(0);
+});
+
+test('Q13: a long player name does not push the edit button off a 320 px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const LONG = { ...ALI, name: 'W'.repeat(20) };
+  await seedLoggedIn(page, { players: [LONG, BERK], matches: [match(0, LONG, BERK, 0, [100])] });
+  await openTable(page);
+  await page.locator('.lrow').first().click();
+  const btn = page.locator('.pcard [data-edit]');
+  await expect(btn).toBeVisible();
+  const box = await btn.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  expect(box.width).toBeGreaterThan(40);
+  const h2 = await page.locator('.pcard h2').evaluate(e => e.scrollWidth > e.clientWidth);
+  expect(h2).toBe(true); // kisaltildi (ellipsis)
+  await page.screenshot({ path: 'test-results/q13-320.png' });
+});

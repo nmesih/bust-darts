@@ -1,5 +1,9 @@
 // Saf maç motoru: DOM, ağ ve depolama yok.
 
+// Üç dartla atılamayan turlar (en çok 180; 163, 166, 169, 172, 173, 175, 176, 178, 179 yapılamaz).
+export const IMPOSSIBLE_SCORES = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
+export const canThrow = v => Number.isInteger(v) && v >= 0 && v <= 180 && !IMPOSSIBLE_SCORES.has(v);
+
 export function newGame(start, teams, starter) {
   return {
     screen: 'game',
@@ -14,11 +18,12 @@ export function newGame(start, teams, starter) {
 
 // S'yi yerinde değiştirir. 'invalid' | 'turn' | 'bust' | 'win'
 export function submit(S, v) {
-  if (!S || S.screen !== 'game' || !Number.isInteger(v) || v > 180) return 'invalid';
-  const snap = { ...S }; delete snap.hist;
-  S.hist.push(JSON.stringify(snap));
+  if (!S || S.screen !== 'game' || !canThrow(v)) return 'invalid';
+  const t = S.teams[S.ti], p = t.players[t.pi];
+  // Geri alma için yalnız bu turda değişecek alanlar: kare büyümez (tüm durumun kopyası tutulmaz).
+  S.hist.push({ ti: S.ti, round: S.round, pi: t.pi, rem: t.rem, p: [p.total, p.turns, p.best, p.busts] });
   if (S.hist.length > 300) S.hist.shift();
-  const t = S.teams[S.ti], p = t.players[t.pi], e = { t: S.ti, p: t.pi, v, r: S.round };
+  const e = { t: S.ti, p: t.pi, v, r: S.round };
   p.turns++;
   let result = 'turn';
   if (v > t.rem) {
@@ -37,8 +42,16 @@ export function submit(S, v) {
 // Önceki durumu döndürür (yeni nesne), geri alınacak bir şey yoksa null.
 export function undo(S) {
   if (!S || !S.hist || !S.hist.length) return null;
-  const h = S.hist, prev = JSON.parse(h.pop());
+  const h = S.hist, entry = h.pop();
+  // Eski biçim: tüm durumun JSON kopyası (eski kaydedilmiş oyunlar).
+  if (typeof entry === 'string') { const prev = JSON.parse(entry); prev.hist = h; return prev; }
+  const prev = JSON.parse(JSON.stringify({ ...S, hist: [] }));
   prev.hist = h;
+  prev.log.pop();
+  prev.ti = entry.ti; prev.round = entry.round; prev.winner = null; prev.screen = 'game';
+  const t = prev.teams[entry.ti], p = t.players[entry.pi];
+  t.pi = entry.pi; t.rem = entry.rem;
+  [p.total, p.turns, p.best, p.busts] = entry.p;
   return prev;
 }
 
@@ -68,7 +81,7 @@ export function toMatchRecord(S, { id, playedAt, createdBy, tournamentId = null,
 export function remapGamePlayer(S, from, to) {
   if (!S || !Array.isArray(S.teams)) return S;
   for (const t of S.teams) for (const p of t.players || []) if (p.id === from) p.id = to;
-  if (Array.isArray(S.hist)) S.hist = S.hist.map(h => String(h).split(from).join(to));
+  if (Array.isArray(S.hist)) S.hist = S.hist.map(h => (typeof h === 'string' ? h.split(from).join(to) : h));
   return S;
 }
 

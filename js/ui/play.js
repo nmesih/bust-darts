@@ -1,6 +1,6 @@
 // Oyna sekmesi: oyuncu secici, takim kurucu, mac ve sonuc ekranlari.
 import {COL,TX,$,esc,ls,buzz,uuid,sameName,normalizeName,validPlayerName} from '../util.js';
-import {newGame,submit as engineSubmit,undo as engineUndo,toMatchRecord,remapGamePlayer,remapSetupPlayer} from '../game.js';
+import {canThrow,newGame,submit as engineSubmit,undo as engineUndo,toMatchRecord,remapGamePlayer,remapSetupPlayer} from '../game.js';
 import {buildTeams,ratingsFrom} from '../teams.js';
 import {avatarHtml,randomAvatar} from '../avatars.js';
 import {avatarPicker} from './auth.js';
@@ -278,7 +278,7 @@ export function renderPlay(app,ctx){
       ${tm.players.map((pl,j)=>`<div class="pl avs ${i===S.ti&&j===tm.pi?'on':''}"><span>${av(pl.id)}${esc(pl.name)}</span><b>${pl.total}</b></div>`).join('')}</section>`).join('')}</div>
     <div class="turn avs" style="--c:${COL[t.c]}"><div><div class="who">${av(p.id)}${esc(p.name)}</div><div class="sub">${esc(t.name)} atıyor</div></div><div class="logs">${last}</div></div>
     <div class="entry" id="entry"><span class="val num" id="val"></span><span class="pre" id="pre"></span></div>
-    <div class="quick"><button class="qk" data-q="0">Iska · 0</button>${t.rem<=180?`<button class="qk fin" data-q="${t.rem}">Tam ${t.rem} ile bitir</button>`:''}</div>
+    <div class="quick"><button class="qk" data-q="0">Iska · 0</button>${t.rem<=180&&canThrow(t.rem)?`<button class="qk fin" data-q="${t.rem}">Tam ${t.rem} ile bitir</button>`:''}</div>
     <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n=>`<button class="k" data-k="${n}">${n}</button>`).join('')}<button class="k del" data-k="del" aria-label="Sil">⌫</button><button class="k" data-k="0">0</button><button class="k ok" data-k="ok">Gir</button></div>`;
     updEntry();
   }
@@ -290,6 +290,7 @@ export function renderPlay(app,ctx){
     val.textContent=entry||'0';val.classList.toggle('ph',!entry);
     if(!entry)pre.innerHTML=`Kalan<span class="big">${t.rem}</span>`;
     else if(v>180){el.classList.add('bust');pre.innerHTML=`Olmaz<span class="big">en çok 180</span>`}
+    else if(!canThrow(v)){el.classList.add('bust');pre.innerHTML=`Bu skor<span class="big">üç dartla atılamaz</span>`}
     else if(v>t.rem){el.classList.add('bust');pre.innerHTML=`Kalan ${t.rem}<span class="big">Bust olur</span>`}
     else if(v===t.rem){el.classList.add('fin');pre.innerHTML=`Tam sıfır<span class="big">Bitiriyor!</span>`}
     else pre.innerHTML=`Kalacak<span class="big">${t.rem-v}</span>`;
@@ -457,7 +458,7 @@ export function renderPlay(app,ctx){
     for(const t of old.teams)for(const pl of t.players){
       const oldId=pl.id||uuid(),p=resolve(pl.name);
       map.set(oldId,p.id);
-      hist=hist.map(h=>String(h).split(oldId).join(p.id));
+      hist=hist.map(h=>typeof h==='string'?h.split(oldId).join(p.id):h);
       pl.id=p.id;pl.name=p.name;
     }
     old.hist=hist;delete old.recId;

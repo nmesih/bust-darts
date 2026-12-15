@@ -17,6 +17,8 @@ export function mapError(error, status) {
   if (error instanceof StoreError) return error;
   const msg = String((error && error.message) || '');
   const code = error && error.code;
+  // Auth "before user created" hook'u reddedince (HTTP 403) mesajda invalid_invite gecer.
+  if (code !== 'P0001' && /invalid_invite/.test(msg)) return new StoreError('invalid_invite', msg);
   if (code === 'P0001' && CODES.has(msg)) return new StoreError(msg, msg, (error && error.hint) || undefined);
   if (code === '42501' || code === 'PGRST301' || code === 'PGRST302') return new StoreError('auth', msg);
   // Hiz siniri (429): baglanti var, sunucu bekletiyor; 'offline' sayilmaz.
@@ -92,7 +94,7 @@ export function createSupabaseStore({ url, anonKey, storage, autoRefresh = true,
       const email = usernameToEmail(name);
       let signedUp = false;
       try {
-        await authCall(sb => sb.auth.signUp({ email, password }));
+        await authCall(sb => sb.auth.signUp({ email, password, options: { data: { invite: inviteCode } } }));
         signedUp = true;
       } catch (e) {
         // Onceki bir deneme auth kaydini actiysa ama uyelik yarim kaldiysa: giris yapip uyeligi tamamla.

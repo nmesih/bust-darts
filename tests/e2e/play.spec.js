@@ -196,3 +196,46 @@ test('legacy game can be discarded and old names become suggestions', async ({ p
   await expect(page.locator('[data-slot="0-0"]')).toContainText('test_Eski');
   expect((await mem(page)).players.some(p => p.name === 'test_Eski')).toBe(true);
 });
+
+test('Q10: a score that cannot be thrown with three darts is refused with a message and no finish button', async ({ page }) => {
+  await setup(page);
+  await startAliVsBerk(page); // 201
+  await enter(page, '180');
+  await enter(page, '0'); // Berk
+  // Ali kalan 21; 179 atilamaz
+  for (const d of '179') await page.locator(`[data-k="${d}"]`).click();
+  await expect(page.locator('#pre')).toContainText('üç dartla atılamaz');
+  await page.locator('[data-k="ok"]').click();
+  await expect(page.locator('.tc.act h2')).toContainText('test_Ali'); // sira degismedi
+  await expect(page.locator('.meta')).toContainText('2. tur');
+  await expect(page.locator('.tc').first()).toContainText('21');
+});
+
+test('Q10: no finish button when the remaining score cannot be thrown', async ({ page }) => {
+  await noTip(page);
+  await seedLoggedIn(page, { players: PLAYERS });
+  await page.goto('/?store=memory');
+  await page.locator('[data-start="201"]').click();
+  await pickInto(page, '0-0', ALI);
+  await pickInto(page, '1-0', BERK);
+  await page.locator('#go').click();
+  await enter(page, '22'); // Ali 179 kalir
+  await enter(page, '0');
+  await expect(page.locator('.tc').first()).toContainText('179');
+  await expect(page.locator('[data-q="179"]')).toHaveCount(0);
+});
+
+test('Q8: a game that cannot be written warns once', async ({ page }) => {
+  await setup(page);
+  await startAliVsBerk(page);
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) { if (k === 'bust.game') throw new Error('QuotaExceededError'); return orig.call(this, k, v); };
+  });
+  await enter(page, '20');
+  await expect(page.locator('#modal')).toContainText('depolama alanı dolu');
+  await page.locator('#modal').getByRole('button', { name: 'Tamam' }).click();
+  await enter(page, '20');
+  await enter(page, '20');
+  await expect(page.locator('#modal')).toBeHidden();
+});

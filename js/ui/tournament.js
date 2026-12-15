@@ -88,7 +88,7 @@ export function renderTournament(root, ctx) {
     const state = bracketState(t, sync.data.matches);
     const champ = state.champion;
     root.innerHTML = `<div class="tn scroll"><div class="tn-head"><div><h2 class="mh">${esc(t.name)}</h2>`
-      + `<p class="sub">${t.start_score} · Final ${t.final_best_of === 3 ? "3'te 2" : 'tek maç'}</p></div><button type="button" class="ib" id="tn-menu">Menü</button></div>`
+      + `<p class="sub">${t.start_score} · Final ${t.final_best_of === 3 ? "3'te 2" : 'tek maç'}</p></div>${canCancel(t) ? '<button type="button" class="ib" id="tn-menu">Menü</button>' : ''}</div>`
       + (champ !== null ? `<p class="tn-champ">🏆 Şampiyon: <b>${esc(t.teams[champ].name)}</b></p>` : '')
       + bracketHtml(t, state, false) + '</div>';
   }
@@ -224,11 +224,14 @@ export function renderTournament(root, ctx) {
     });
   }
 
+  // Turnuvayi yalniz kuran ya da yonetici iptal eder (sunucu da ayni kurali uygular).
+  const canCancel = t => !!session && (t.created_by === session.userId || !!session.isAdmin);
+
   function cancelAsk(t) {
     modal('Turnuva iptal edilsin mi? Oynanan maçlar ligde kalır.', '', [
       { label: 'İptal et', cls: 'red', fn: async () => {
         try { await store.cancelTournament(t.id); } catch (e) {
-          modal('İptal edilemedi', e && e.code === 'offline' ? 'İptal için internet gerekiyor.' : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Turnuva iptal edilemedi.', [{ label: 'Tamam' }]);
+          modal('İptal edilemedi', e && e.code === 'forbidden' ? 'Turnuvayı yalnız kuran kişi ya da yönetici iptal edebilir.' : e && e.code === 'offline' ? 'İptal için internet gerekiyor.' : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Turnuva iptal edilemedi.', [{ label: 'Tamam' }]);
           return;
         }
         await sync.refresh(); paint();
@@ -244,6 +247,7 @@ export function renderTournament(root, ctx) {
     if (b.id === 'tn-back-main') { mode = 'main'; paint(); return; }
     if (b.id === 'tn-menu') {
       const t = active();
+      if (!t || !canCancel(t)) return;
       modal('Turnuva menüsü', '', [{ label: 'Turnuvayı iptal et', cls: 'red', fn: () => cancelAsk(t) }, { label: 'Vazgeç' }]);
       return;
     }

@@ -17,6 +17,7 @@
 
 import { uuid, normalizeName, sameName, validUsername, validPlayerName } from './util.js';
 import { bracketState, canDeleteMatch } from './bracket.js';
+import { IMPOSSIBLE_SCORES } from './game.js';
 
 export class StoreError extends Error {
   constructor(code, message, reason) {
@@ -30,6 +31,7 @@ export class StoreError extends Error {
 const DATA_KEY = 'bust.mem';
 const CLAIM_TTL_MS = 30 * 60 * 1000;
 const clone = v => JSON.parse(JSON.stringify(v));
+const sameInvite = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim().toUpperCase() === b.trim().toUpperCase();
 const fail = (code, msg, reason) => { throw new StoreError(code, msg, reason); };
 
 // Arayuzun uretebildigi sinirlar (ui/play.js: MAX_TEAMS, MAX_PLAYERS, ozel baslangic 2..9999). SQL _check_match ile ayni.
@@ -103,7 +105,7 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
       for (const x of rec.turns) {
         if (!x || !Number.isInteger(x.seq) || x.seq < 0 || !Number.isInteger(x.team) || x.team < 0 || x.team >= n ||
             !Number.isInteger(x.round) || x.round < 1 || x.round > MAX_ROUND ||
-            !Number.isInteger(x.score) || x.score < 0 || x.score > 180 ||
+            !Number.isInteger(x.score) || x.score < 0 || x.score > 180 || IMPOSSIBLE_SCORES.has(x.score) ||
             typeof x.bust !== 'boolean' || typeof x.finish !== 'boolean' ||
             !rec.teams[x.team].players.includes(x.player_id)) bad();
       }
@@ -141,7 +143,7 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
     async signUp(username, password, code) {
       const d = load();
       if (!validUsername(username) || typeof password !== 'string' || password.length < 6) fail('invalid', 'Geçersiz kullanıcı adı ya da şifre');
-      if (code !== d.invite_code) fail('invalid_invite', 'Davet kodu yanlış');
+      if (!sameInvite(code, d.invite_code)) fail('invalid_invite', 'Davet kodu yanlış');
       if (d.users.some(u => normalizeName(u.username) === normalizeName(username))) fail('taken', 'Kullanıcı adı alınmış');
       const user = { id: uuid(), username: username.trim(), password, is_admin: d.users.length === 0 };
       d.users.push(user);
@@ -255,8 +257,10 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
       return clone(rec);
     },
     async cancelTournament(id) {
-      const d = load(); me(d);
+      const d = load();
+      const u = me(d);
       const t = d.tournaments.find(x => x.id === id) || fail('not_found', 'Turnuva yok');
+      if (t.created_by !== u.id && !u.is_admin) fail('forbidden', 'Turnuvayı yalnız kuran ya da yönetici iptal eder');
       if (t.status === 'active') t.status = 'cancelled';
       save(d);
     },

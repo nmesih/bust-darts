@@ -195,8 +195,9 @@ input.tn{font-weight:700;font-size:18px;background:transparent;border-color:tran
 .lempty{text-align:center;color:var(--mu);padding:28px 0}
 .back{min-height:44px;padding:0 4px;color:var(--cre);font-weight:700}
 .phead{display:flex;gap:14px;align-items:center;margin:6px 0 12px}
-.phead>.ib{margin-left:auto}
-.phead h2{margin:0;font:800 34px/1.1 "Barlow Condensed",sans-serif}
+.phead>.ib{margin-left:auto;flex-shrink:0}
+.phead>div{flex:1;min-width:0}
+.phead h2{margin:0;font:800 34px/1.1 "Barlow Condensed",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trophy{font-weight:700;color:var(--cre)}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .st{background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:8px;text-align:center}

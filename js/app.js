@@ -2,11 +2,14 @@
 import { $ } from './util.js';
 import { pickStore } from './config.js';
 import { createSync } from './sync.js';
-import { mountShell, go, flash } from './ui/shell.js';
+import { mountShell, go, flash, modal } from './ui/shell.js';
 import { bracketState } from './bracket.js';
 import { renderAuth } from './ui/auth.js';
 import { remapGamePlayer, remapSetupPlayer } from './game.js';
-import { ls } from './util.js';
+import { ls, onWriteFail } from './util.js';
+
+// Kuyruk ya da devam eden mac yazilamazsa (depolama dolu) kullaniciya bir kez gorunur uyari.
+onWriteFail(() => modal('Kaydedilemedi', 'Telefonun depolama alanı dolu, bu maç kaydedilemiyor. Biraz yer aç ya da internete bağlan.', [{ label: 'Tamam' }]));
 
 let timer = null;
 let listening = false;

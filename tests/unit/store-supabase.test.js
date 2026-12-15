@@ -95,6 +95,23 @@ test('signUp: auth signUp with derived e-mail, then join_league; failure signs o
   assert.equal(f.calls[2][0], 'signOut');
 });
 
+test('Q6: signUp sends the invite code as user metadata', async () => {
+  const f = fake({ rpc: () => ({ data: { userId: 'u' }, error: null }) });
+  await store(f).signUp('Test_Ali', 'sifre123', 'KOD1');
+  assert.deepEqual(f.calls[0][1].options, { data: { invite: 'KOD1' } });
+});
+
+test('Q6: the before-user-created hook rejection maps to invalid_invite and creates no member', async () => {
+  for (const err of [
+    { name: 'AuthApiError', message: 'invalid_invite', status: 403 },
+    { name: 'AuthApiError', message: 'Error running hook URI: invalid_invite', status: 422, code: 'unexpected_failure' },
+  ]) {
+    const f = fake({ rpc: () => ({ data: null, error: null }), auth: { signUp: async () => ({ data: {}, error: err }) } });
+    assert.equal(await code(store(f).signUp('Test_Ali', 'sifre123', 'yanlis')), 'invalid_invite');
+    assert.deepEqual(f.calls.map(c => c[0]), []);
+  }
+});
+
 test('signUp retry after a half finished sign up signs in and joins', async () => {
   const sess = { userId: 'u', username: 'Test_Ali', isAdmin: false, playerId: null };
   let mine = null;

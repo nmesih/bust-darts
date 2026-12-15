@@ -132,7 +132,7 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
       const t = m.tournament_id && tournaments.find(x => x.id === m.tournament_id);
       const ok = !t || canDeleteMatch(t, matches, m.id);
       // Sil yalniz maci girene ve yoneticiye gorunur; sunucu da ayni kurali uygular.
-      const mine = !!session && (m.created_by === session.userId || session.isAdmin);
+      const mine = !!session && (m.created_by === session.userId || session.isAdmin || sync.statusOf(m.id) === 'queued');
       return `<li class="mrow"><span class="d">${esc(dayFmt.format(new Date(m.played_at)))}</span>`
         + `<span class="tm">${m.teams.map((x, i) => `<span class="${i === m.winner_team ? 'tw' : ''}">${esc(x.name)}</span>`).join(' - ')}</span>`
         + `<span class="res ${won ? 'w' : 'l'}">${won ? 'Kazandı' : 'Kaybetti'}</span>`
@@ -156,6 +156,12 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
   }
 
   async function del(id) {
+    // Henuz gonderilmemis mac sunucuda yok: kuyruktan cekilir, sunucuya silme istegi gitmez.
+    if (sync.statusOf(id) === 'queued') {
+      sync.retractMatch(id);
+      sync.flush().catch(() => {});
+      return;
+    }
     try {
       await store.deleteMatch(id);
     } catch (e) {
