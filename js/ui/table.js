@@ -131,11 +131,13 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
       const won = m.winner_team === ti;
       const t = m.tournament_id && tournaments.find(x => x.id === m.tournament_id);
       const ok = !t || canDeleteMatch(t, matches, m.id);
+      // Sil yalniz maci girene ve yoneticiye gorunur; sunucu da ayni kurali uygular.
+      const mine = !!session && (m.created_by === session.userId || session.isAdmin);
       return `<li class="mrow"><span class="d">${esc(dayFmt.format(new Date(m.played_at)))}</span>`
         + `<span class="tm">${m.teams.map((x, i) => `<span class="${i === m.winner_team ? 'tw' : ''}">${esc(x.name)}</span>`).join(' - ')}</span>`
         + `<span class="res ${won ? 'w' : 'l'}">${won ? 'Kazandı' : 'Kaybetti'}</span>`
-        + `<button type="button" class="del" data-del="${esc(m.id)}" aria-label="Maçı sil"${ok ? '' : ' disabled'}>Sil</button>`
-        + (ok ? '' : `<small class="why">Sonraki turda oynandığı için silinemez</small>`) + `</li>`;
+        + (mine ? `<button type="button" class="del" data-del="${esc(m.id)}" aria-label="Maçı sil"${ok ? '' : ' disabled'}>Sil</button>`
+        + (ok ? '' : `<small class="why">Sonraki turda oynandığı için silinemez</small>`) : '') + `</li>`;
     };
     root.innerHTML = `<div class="pcard">`
       + (opts.onBack ? `<button type="button" class="back" data-back>‹ Tablo</button>` : '')
@@ -158,6 +160,7 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
       await store.deleteMatch(id);
     } catch (e) {
       const msg = e && e.code === 'conflict' ? 'Bu maçın kazananı turnuvada sonraki turu oynadı, önce o maçı sil.'
+        : e && e.code === 'forbidden' ? 'Maçı yalnız onu giren kişi ya da yönetici silebilir.'
         : e && e.code === 'offline' ? 'Silmek için internet gerekiyor.'
         : e && e.code === 'rate_limited' ? 'Çok fazla deneme oldu, birkaç dakika sonra tekrar dene.' : 'Maç silinemedi.';
       modal('Silinemedi', msg, [{ label: 'Tamam' }]);
@@ -177,7 +180,7 @@ export function renderPlayerCard(root, ctx, playerId, opts = {}) {
     if (per) { period = per.dataset.period; paint(); return; }
     const d = e.target.closest('[data-del]');
     if (d && !d.disabled) {
-      modal('Bu maç silinsin mi?', 'Tablodan düşer.', [
+      modal('Bu maç silinsin mi?', 'Emin misin? Maç tablodan ve istatistiklerden düşer.', [
         { label: 'Sil', cls: 'red', fn: () => del(d.dataset.del) },
         { label: 'Vazgeç' },
       ]);

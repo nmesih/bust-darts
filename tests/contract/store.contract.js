@@ -292,6 +292,23 @@ export default function runStoreContract(test, h) {
     } finally { await c.cancelTournament(tour.id).catch(() => {}); }
   });
 
+  test('only the creator or an admin can delete a match', async () => {
+    const { user, admin } = await setup();
+    const a = await user('a'), b2 = await user('b');
+    const m = rec();
+    await a.c.saveMatch(m);
+    assert.equal(await code(b2.c.deleteMatch(m.id)), 'forbidden');
+    assert.equal((await findM(a.c, m.id)).deleted_at, null);
+    await a.c.deleteMatch(m.id);
+    assert.ok((await findM(a.c, m.id)).deleted_at);
+    if (admin) {
+      const n = rec();
+      await b2.c.saveMatch(n);
+      await admin.deleteMatch(n.id);
+      assert.ok((await findM(admin, n.id)).deleted_at);
+    }
+  });
+
   test('admin only operations are forbidden for others', async () => {
     const { user } = await setup();
     const a = await user('a'), b2 = await user('b');

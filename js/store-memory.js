@@ -177,9 +177,10 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
       save(d);
     },
     async deleteMatch(id) {
-      const d = load(); me(d);
+      const d = load(); const u = me(d);
       const m = d.matches.find(x => x.id === id) || fail('not_found', 'Maç yok');
       if (m.deleted_at) return;
+      if (m.created_by !== u.id && !u.is_admin) fail('forbidden', 'Maçı yalnız giren ya da yönetici silebilir');
       const t = m.tournament_id && d.tournaments.find(x => x.id === m.tournament_id);
       if (t && m.tournament_slot && !canDeleteMatch(t, d.matches, id)) fail('conflict', 'Sonraki turda oynanmış maç var');
       m.deleted_at = iso();
