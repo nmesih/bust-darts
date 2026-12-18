@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { seedLoggedIn, seedMemory, loginAs, USER, ALI, BERK, CEM, DENIZ } from './helpers.js';
+import { withTurns } from '../helpers/game-log.js';
 
 const EMRE = { id: '99999999-9999-4999-8999-999999999999', name: 'test_Emre', emoji: '🦁', color: '#8b6cf0', user_id: null, created_by: null, deleted_at: null };
 const FIVE = [ALI, BERK, CEM, DENIZ, EMRE];
@@ -18,11 +19,11 @@ async function playTo(page, winnerIdx) {
 test.beforeEach(async ({ page }) => { await page.addInitScript(() => localStorage.setItem('bust.a2hs', '1')); });
 
 const mkTeam = p => ({ name: p.name, players: [p.id] });
-const mkMatch = (n, t, slot, ta, tb, winner) => ({
+const mkMatch = (n, t, slot, ta, tb, winner) => withTurns({
   id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(n).padStart(12, '0')}`,
   played_at: new Date(Date.now() - (10 - n) * 60000).toISOString(), start_score: 201,
   teams: [{ name: t.teams[ta].name, players: t.teams[ta].players, tteam: ta }, { name: t.teams[tb].name, players: t.teams[tb].players, tteam: tb }],
-  winner_team: winner, created_by: null, tournament_id: t.id, tournament_slot: slot, deleted_at: null, turns: [],
+  winner_team: winner, created_by: null, tournament_id: t.id, tournament_slot: slot, deleted_at: null,
 });
 const TID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const tour = (extra = {}) => ({

@@ -11,6 +11,7 @@
 // Her test yalniz kendi olusturdugu kayitlari sorgular; backend bos varsayilmaz.
 // Olusturulan tum kullanici ve oyuncu adlari h.prefix ile baslar.
 import assert from 'node:assert/strict';
+import { logFrom, playedTurns, withTurns } from '../helpers/game-log.js';
 
 const rnd = () => crypto.randomUUID().replace(/-/g, '').slice(0, 6);
 const PW = 'sifre123';
@@ -40,11 +41,14 @@ export default function runStoreContract(test, h) {
   let seq = 0;
   function rec(over = {}) {
     const i = seq++;
-    return {
+    const r = {
       id: crypto.randomUUID(), played_at: new Date(T0 + i * 60000).toISOString(), start_score: 301,
       teams: [{ name: 'A', players: [] }, { name: 'B', players: [] }], winner_team: 0,
-      created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null, turns: [], ...over,
+      created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null, ...over,
     };
+    // Turlar verilmediyse ve takimlar doluysa kazanani bitiren gecerli bir oyun kaydi uretilir.
+    if (!('turns' in over)) r.turns = r.teams.every(t => t.players.length) ? playedTurns(r.teams, r.winner_team, r.start_score) : [];
+    return r;
   }
   // Gecerli bir ikili mac: iki gercek oyuncu, ikisi de kendi takiminda.
   async function duel(c, over = {}) {
@@ -52,7 +56,6 @@ export default function runStoreContract(test, h) {
     return {
       ...rec({
         teams: [{ name: 'A', players: [p.id] }, { name: 'B', players: [q.id] }],
-        turns: [{ seq: 0, team: 0, player_id: p.id, round: 1, score: 100, bust: false, finish: false }],
         ...over,
       }),
       _p: p.id, _q: q.id,
@@ -307,7 +310,10 @@ export default function runStoreContract(test, h) {
     for (const sc of [163, 166, 169, 172, 173, 175, 176, 178, 179]) {
       assert.equal(await code(c.saveMatch(clean({ ...base, id: crypto.randomUUID(), turns: [turn(sc)] }))), 'invalid', String(sc));
     }
-    assert.equal(await code(c.saveMatch(clean({ ...base, id: crypto.randomUUID(), turns: [turn(180), { ...turn(177), seq: 1 }, { ...turn(170), seq: 2 }] }))), null);
+    // 180, 177 ve 170 atilabilir: 527'den A takimi bu uc turla bitirir (B arada 0 atar).
+    const ok = clean({ ...base, id: crypto.randomUUID(), start_score: 527 });
+    ok.turns = logFrom(ok.teams, 527, [180, 0, 177, 0, 170]);
+    assert.equal(await code(c.saveMatch(ok)), null);
   });
 
   test('claims expire after 30 minutes; claimSlot overwrites', async (t) => {
@@ -384,10 +390,6 @@ export default function runStoreContract(test, h) {
     const keep = await mkPlayer(a.c, 'keep'), drop = await mkPlayer(a.c, 'drop'), other = await mkPlayer(a.c, 'oth');
     const m = rec({
       teams: [{ name: 'A', players: [drop.id] }, { name: 'B', players: [other.id] }],
-      turns: [
-        { seq: 0, team: 0, player_id: drop.id, round: 1, score: 60, bust: false, finish: false },
-        { seq: 1, team: 1, player_id: other.id, round: 1, score: 45, bust: false, finish: false },
-      ],
     });
     await a.c.saveMatch(m);
     await admin.mergePlayers(keep.id, drop.id);
@@ -454,10 +456,10 @@ export default function runStoreContract(test, h) {
     const a = await user('a'), b2 = await user('b');
     const m = clean(await duel(a.c));
     await a.c.saveMatch(m);
-    assert.equal(await code(b2.c.saveMatch({ ...m, winner_team: 1 })), 'forbidden');
+    assert.equal(await code(b2.c.saveMatch(withTurns({ ...m, winner_team: 1 }))), 'forbidden');
     assert.equal((await findM(a.c, m.id)).winner_team, 0);
     // sahibi ayni maci tekrar gonderebilir ve degistirebilir
-    await a.c.saveMatch({ ...m, winner_team: 1 });
+    await a.c.saveMatch(withTurns({ ...m, winner_team: 1 }));
     assert.equal((await findM(a.c, m.id)).winner_team, 1);
     // silinmis maci baskasi geri acamaz
     await a.c.deleteMatch(m.id);
@@ -466,7 +468,7 @@ export default function runStoreContract(test, h) {
     await a.c.saveMatch(m);
     assert.equal((await findM(a.c, m.id)).deleted_at, null);
     if (admin) {
-      await admin.saveMatch({ ...m, winner_team: 0 });
+      await admin.saveMatch(withTurns({ ...m, winner_team: 0 }));
       const got = await findM(a.c, m.id);
       assert.equal(got.winner_team, 0);
       assert.equal(got.created_by, a.s.userId);
@@ -481,7 +483,7 @@ export default function runStoreContract(test, h) {
     try {
       const m1 = tmatch(tour, teams, 'r1m0', 0, 1, 0);
       assert.equal((await a.c.reportTournamentMatch(m1)).accepted, true);
-      assert.equal(await code(b2.c.reportTournamentMatch({ ...m1, winner_team: 1 })), 'forbidden');
+      assert.equal(await code(b2.c.reportTournamentMatch(withTurns({ ...m1, winner_team: 1 }))), 'forbidden');
       assert.equal((await findM(a.c, m1.id)).winner_team, 0);
       assert.equal((await findT(a.c, tour.id)).status, 'active');
     } finally { await a.c.cancelTournament(tour.id).catch(() => {}); }
@@ -523,17 +525,59 @@ export default function runStoreContract(test, h) {
       assert.equal(await code(c.saveMatch(clean({ ...base, id: crypto.randomUUID(), ...over }))), 'invalid', name);
     }
     // gecerli sinirlar kabul edilir
-    const fine = clean({ ...base, id: crypto.randomUUID(), start_score: 9999,
-      turns: [turn({ score: 180 }), turn({ seq: 1, team: 1, player_id: q, score: 0, bust: true })] });
+    const fine = withTurns(clean({ ...base, id: crypto.randomUUID(), start_score: 9999 }));
     assert.equal(await code(c.saveMatch(fine)), null);
+    // Bust'li gecerli oyun: A 100'den 120 atip bust olur, B 0 atar, A tam 100 ile bitirir.
+    const withBust = clean({ ...base, id: crypto.randomUUID(), start_score: 100 });
+    withBust.turns = logFrom(withBust.teams, 100, [120, 0, 100]);
+    assert.equal(await code(c.saveMatch(withBust)), null);
     const four = await Promise.all([0, 1, 2, 3].map(i => mkPlayer(c, 'h' + i)));
     const four2 = await Promise.all([0, 1, 2, 3].map(i => mkPlayer(c, 'k' + i)));
-    const big = clean({ ...base, id: crypto.randomUUID(), start_score: 2, turns: [],
-      teams: [{ name: 'A', players: four.map(x => x.id) }, { name: 'B', players: four2.map(x => x.id) }] });
+    const big = withTurns(clean({ ...base, id: crypto.randomUUID(), start_score: 2,
+      teams: [{ name: 'A', players: four.map(x => x.id) }, { name: 'B', players: four2.map(x => x.id) }] }));
     assert.equal(await code(c.saveMatch(big)), null);
     const nearFuture = clean({ ...base, id: crypto.randomUUID(), played_at: new Date(Date.now() + 30 * 60000).toISOString() });
     assert.equal(await code(c.saveMatch(nearFuture)), null);
     void stranger; void gone;
+  });
+
+  test('K1: turlar gercek bir oyunu anlatmayan mac reddedilir', async (t) => {
+    const { user } = await setup();
+    const { c } = await user('a');
+    const base = clean(await duel(c)); // A (0) kazanir: 301'i 60'arla bitirir, B 0 atar
+    const mut = f => { const m = JSON.parse(JSON.stringify({ ...base, id: crypto.randomUUID() })); f(m); return m; };
+    const cases = {
+      'bos turlar': mut(m => { m.turns = []; }),
+      'turlar yok': mut(m => { delete m.turns; }),
+      'kazanan sifira inmemis': mut(m => { m.winner_team = 1; }),
+      'son tur bitiris degil': mut(m => { m.turns.pop(); }),
+      'ayni takim ust uste': mut(m => { m.turns[1].team = 0; m.turns[1].player_id = base.turns[0].player_id; }),
+      'bust isareti yanlis': mut(m => { m.turns[1].bust = true; }),
+      'kalan sifirken finish yok': mut(m => { m.turns[m.turns.length - 1].finish = false; }),
+      'erken finish': mut(m => { m.turns[0].finish = true; }),
+      'tur numarasi yanlis': mut(m => { m.turns[2].round = 1; }),
+      'seq boslugu': mut(m => { m.turns[1].seq = 99; }),
+      'ayni seq iki kez': mut(m => { m.turns[1].seq = 0; }),
+      'bitisten sonra tur': mut(m => { const n = m.turns.length; m.turns.push({ ...m.turns[1], seq: n, round: Math.floor(n / 2) + 1 }); }),
+    };
+    for (const [name, m] of Object.entries(cases)) {
+      assert.equal(await code(c.saveMatch(m)), 'invalid', name);
+    }
+    // takim icinde oyuncu sirasi: ikinci tur ikinci oyuncunun olmali
+    const p2 = await mkPlayer(c, 'p2');
+    const pair = withTurns({ ...base, id: crypto.randomUUID(), teams: [{ name: 'A', players: [base.teams[0].players[0], p2.id] }, base.teams[1]] });
+    assert.equal(await code(c.saveMatch(pair)), null, 'gecerli ciftli mac');
+    const cheat = JSON.parse(JSON.stringify({ ...pair, id: crypto.randomUUID() }));
+    cheat.turns[2].player_id = cheat.turns[0].player_id;
+    assert.equal(await code(c.saveMatch(cheat)), 'invalid', 'oyuncu sirasi bozuk');
+    // turnuva maci da ayni kurala tabi
+    if (await otherActive(c)) return t.skip('backend has an active tournament');
+    const { tour, teams } = await mkTournament(c);
+    try {
+      const fake = { ...tmatch(tour, teams, 'r1m0', 0, 1, 0), turns: [] };
+      assert.equal(await code(c.reportTournamentMatch(fake)), 'invalid');
+      assert.equal(await findM(c, fake.id), undefined);
+    } finally { await c.cancelTournament(tour.id).catch(() => {}); }
   });
 
   test('Q3: saveMatch refuses tournament fields; tournament matches go through reportTournamentMatch', async (t) => {
