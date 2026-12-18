@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createClient } from '../../vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../js/config.js';
 import { usernameToEmail } from '../../js/util.js';
-import { prefix, memStorage } from './live.js';
+import { prefix, memStorage, INVITE } from './live.js';
 
 const TABLES = ['members', 'settings', 'players', 'matches', 'turns', 'tournaments', 'tournament_claims'];
 const raw = () => createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -23,10 +23,12 @@ test('anon cannot read any table', async () => {
   assert.ok(r.error, 'list_matches must fail for anon');
 });
 
-test('non member cannot read', async () => {
+test('non member cannot read', async (t) => {
+  if (!INVITE) return t.skip('BUST_TEST_INVITE is not set');
   const c = raw();
   const email = usernameToEmail(prefix + 'nm');
-  const { data, error } = await c.auth.signUp({ email, password: 'sifre123' });
+  // Auth hook'u (Q6) davet kodu olmadan hesap acmaz: hesap dogru kodla acilir ama join_league cagrilmaz.
+  const { data, error } = await c.auth.signUp({ email, password: 'sifre123', options: { data: { invite: INVITE } } });
   assert.ifError(error);
   assert.ok(data.session, 'sign up should return a session (email confirm off)');
   for (const t of TABLES) await noRows(c, t);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createMemoryStore, StoreError } from '../../js/store-memory.js';
 import { createSync } from '../../js/sync.js';
 import { leaderboard } from '../../js/stats.js';
+import { withTurns } from '../helpers/game-log.js';
 
 const fakeStorage = () => {
   const m = new Map();
@@ -33,11 +34,10 @@ const setup = async () => {
   return { storage, raw, store, flag };
 };
 
-const mkMatch = (n, p1, p2, extra = {}) => ({
+const mkMatch = (n, p1, p2, extra = {}) => withTurns({
   id: id(n), played_at: NOW.toISOString(), start_score: 301,
   teams: [{ name: 'A', players: [p1] }, { name: 'B', players: [p2] }],
   winner_team: 0, created_by: null, tournament_id: null, tournament_slot: null, deleted_at: null,
-  turns: [{ seq: 0, team: 0, player_id: p1, round: 1, score: 100, bust: false, finish: true }],
   ...extra,
 });
 

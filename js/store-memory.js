@@ -17,7 +17,7 @@
 
 import { uuid, normalizeName, sameName, validUsername, validPlayerName } from './util.js';
 import { bracketState, canDeleteMatch } from './bracket.js';
-import { IMPOSSIBLE_SCORES } from './game.js';
+import { IMPOSSIBLE_SCORES, validGameLog } from './game.js';
 
 export class StoreError extends Error {
   constructor(code, message, reason) {
@@ -110,6 +110,8 @@ export function createMemoryStore({ storage, inviteCode = 'DENEME', now = () => 
             !rec.teams[x.team].players.includes(x.player_id)) bad();
       }
     }
+    // Turlar gercek bir oyunu anlatmali: bos ya da kurala aykiri kayitla galibiyet yazilamaz.
+    if (!validGameLog(rec)) bad();
   };
 
   const prepMatch = (d, rec, user) => {

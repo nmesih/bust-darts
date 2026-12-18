@@ -77,6 +77,33 @@ export function toMatchRecord(S, { id, playedAt, createdBy, tournamentId = null,
   };
 }
 
+// Kaydin turlari bu motorla oynanmis bir maci mi anlatiyor? (SQL _check_game ile ayni kurallar.)
+// Bicim (alan tipleri, sinirlar, oyuncunun takimda olmasi) ayrica denetlenir; burada yalniz oyun akisi:
+// ilk turu atan takimdan baslayip takimlar sirayla, takim icinde oyuncular sirayla atar; tur numarasi
+// her takim bir kez atinca artar; kalani asan tur bust'tir ve kalani degistirmez; kalan tam 0 olan tur
+// bitiristir, son turdur ve kazanan takima aittir.
+export function validGameLog(rec) {
+  const teams = rec && rec.teams, turns = rec && rec.turns;
+  if (!Array.isArray(teams) || !Array.isArray(turns) || !turns.length) return false;
+  const n = teams.length;
+  const log = turns.slice().sort((a, b) => a.seq - b.seq);
+  const rem = teams.map(() => rec.start_score), cnt = teams.map(() => 0);
+  const first = log[0].team;
+  for (let k = 0; k < log.length; k++) {
+    const x = log[k];
+    if (x.seq !== k || x.team !== (first + k) % n || x.round !== Math.floor(k / n) + 1) return false;
+    const pl = teams[x.team].players;
+    if (x.player_id !== pl[cnt[x.team] % pl.length]) return false;
+    if (x.bust !== (x.score > rem[x.team])) return false;
+    if (!x.bust) rem[x.team] -= x.score;
+    if (x.finish !== (rem[x.team] === 0)) return false;
+    if (x.finish && k !== log.length - 1) return false;
+    cnt[x.team]++;
+  }
+  const last = log[log.length - 1];
+  return last.finish && last.team === rec.winner_team;
+}
+
 // Cevrimdisi misafir sunucudaki oyuncuyla birlesince calisan oyunun oyuncu kimligini yeniler (yerinde).
 export function remapGamePlayer(S, from, to) {
   if (!S || !Array.isArray(S.teams)) return S;

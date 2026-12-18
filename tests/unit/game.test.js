@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { newGame, submit, undo, toMatchRecord } from '../../js/game.js';
+import { newGame, submit, undo, toMatchRecord, validGameLog, canThrow } from '../../js/game.js';
 
 const P = (id, name) => ({ id, name });
 const two = (start = 61) => newGame(start, [
@@ -164,4 +164,78 @@ test('Q8: undo works across a win and a bust, and an old string history still un
   const o2 = undo(o1);
   assert.equal(o2.teams[0].rem, 61);
   assert.equal(o2.log.length, 0);
+});
+
+// Kucuk, tohumlu rastgele sayi ureteci (testler tekrarlanabilir olsun).
+const rng = seed => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+
+// Motorla bastan sona oynanmis bir mac: rastgele takim/oyuncu sayisi, baslangic, starter; arada geri almalar ve bustlar.
+function playRandom(r) {
+  const nt = 2 + Math.floor(r() * 3);
+  const teams = Array.from({ length: nt }, (_, i) => ({
+    name: 'T' + i, players: Array.from({ length: 1 + Math.floor(r() * 4) }, (_, j) => P(`p${i}_${j}`, `O${i}${j}`)),
+  }));
+  const start = [2, 101, 301, 501][Math.floor(r() * 4)];
+  const S0 = newGame(start, teams, Math.floor(r() * nt));
+  let S = S0;
+  for (let guard = 0; S.screen === 'game' && guard < 5000; guard++) {
+    const t = S.teams[S.ti];
+    let v;
+    const roll = r();
+    if (roll < 0.1) v = Math.min(180, t.rem + 1 + Math.floor(r() * 40)); // bust denemesi
+    else if (roll < 0.3 && t.rem <= 180 && canThrow(t.rem)) v = t.rem; // bitir
+    else v = Math.floor(r() * 61);
+    if (!canThrow(v)) v = 0;
+    submit(S, v);
+    if (r() < 0.05) { const p = undo(S); if (p) S = p; }
+  }
+  if (S.screen !== 'end') { // garanti bitis: kalan atilabilir olana kadar kucuk atislar, sonra bitir
+    while (S.screen === 'game') { const t = S.teams[S.ti]; submit(S, t.rem <= 60 ? t.rem : 1); }
+  }
+  return toMatchRecord(S, { id: 'm', playedAt: '2026-12-19T10:00:00.000Z', createdBy: 'u' });
+}
+
+test('validGameLog: 200 rastgele gercek mac (geri almalar ve bustlar dahil) gecerli', () => {
+  const r = rng(42);
+  for (let i = 0; i < 200; i++) {
+    const rec = playRandom(r);
+    assert.equal(validGameLog(rec), true, `mac ${i}: ${JSON.stringify(rec.turns.slice(-3))}`);
+  }
+});
+
+test('validGameLog: oyunla tutarsiz kayitlar gecersiz', () => {
+  const S = two(100);
+  submit(S, 120); // A bust
+  submit(S, 40);  // B 60 kaldi
+  submit(S, 100); // A bitirir
+  const rec = toMatchRecord(S, { id: 'm', playedAt: '2026-12-19T10:00:00.000Z', createdBy: 'u' });
+  assert.equal(validGameLog(rec), true);
+  const mut = f => { const c = JSON.parse(JSON.stringify(rec)); f(c); return validGameLog(c); };
+  assert.equal(mut(c => { c.turns = []; }), false, 'bos turlar');
+  assert.equal(mut(c => { delete c.turns; }), false, 'turlar yok');
+  assert.equal(mut(c => { c.winner_team = 1; }), false, 'kazanan uydurulmus');
+  assert.equal(mut(c => { c.turns[1].team = 0; c.turns[1].player_id = 'a1'; }), false, 'ayni takim ust uste');
+  assert.equal(mut(c => { c.turns[0].bust = false; }), false, 'bust isareti yanlis');
+  assert.equal(mut(c => { c.turns[2].finish = false; }), false, 'bitiris isaretsiz');
+  assert.equal(mut(c => { c.turns[2].score = 90; }), false, 'sifira inmeden bitis');
+  assert.equal(mut(c => { c.turns.pop(); c.turns[1].finish = true; }), false, 'kalan sifir degilken finish');
+  assert.equal(mut(c => { c.turns.push({ seq: 3, team: 1, player_id: 'b1', round: 2, score: 0, bust: false, finish: false }); }), false, 'bitisten sonra tur');
+  assert.equal(mut(c => { c.turns[1].seq = 5; }), false, 'seq boslugu');
+  assert.equal(mut(c => { c.turns[2].round = 1; }), false, 'tur numarasi yanlis');
+  assert.equal(mut(c => { c.start_score = 50; }), false, 'baslangic tutmuyor');
+  // sirasi karisik gelen turlar seq'e gore okunur
+  assert.equal(mut(c => { c.turns.reverse(); }), true, 'seq sirasi');
+});
+
+test('validGameLog: takim icinde oyuncu sirasi korunur', () => {
+  const S = newGame(10, [
+    { name: 'A', players: [P('a1', 'Ali'), P('a2', 'Ayse')] },
+    { name: 'B', players: [P('b1', 'Berk')] },
+  ], 0);
+  submit(S, 1); submit(S, 1); submit(S, 9);
+  const rec = toMatchRecord(S, { id: 'm', playedAt: '2026-12-19T10:00:00.000Z', createdBy: 'u' });
+  assert.equal(rec.turns[2].player_id, 'a2');
+  assert.equal(validGameLog(rec), true);
+  rec.turns[2].player_id = 'a1'; // en iyi oyuncuya iki tur yazilmaya calisiliyor
+  assert.equal(validGameLog(rec), false);
 });
